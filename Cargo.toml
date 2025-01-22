@@ -1,6 +1,10 @@
 [workspace]
 members=[
     "clients",
-    "server"
+    "server",
+    "ui"
 ]
+
+
+
 
