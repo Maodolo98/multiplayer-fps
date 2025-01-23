@@ -1,22 +1,16 @@
-/* pub mod connexion;
-pub mod game;
- */
-use std::collections::HashSet;
+use std::collections::HashMap;
 use tokio::net::UdpSocket;
 
 pub async fn run() {
-    // Création du socket UDP
     let socket = UdpSocket::bind("0.0.0.0:34254")
         .await
         .expect("Failed to bind socket");
     println!("Server running on 0.0.0.0:34254");
 
-    // Ensemble pour suivre les clients connectés
-    let mut clients: HashSet<String> = HashSet::new();
-
+    let mut clients: HashMap<String, std::net::SocketAddr> = HashMap::new();
     let mut buffer = [0; 1024];
+
     loop {
-        // Réception d'un message d'un client
         let (size, addr) = socket
             .recv_from(&mut buffer)
             .await
@@ -28,39 +22,45 @@ pub async fn run() {
         if received.starts_with("CONNECT") {
             // Gestion des messages "CONNECT <username>"
             if let Some(username) = received.split_whitespace().nth(1) {
-                if clients.insert(username.to_string()) {
+                if !clients.contains_key(username) {
                     println!("New client connected: {}", username);
+                    clients.insert(username.to_string(), addr);
 
-                    // Envoi du message de bienvenue
-                    let welcome_message = format!("Welcome {}!", username);
+                    let welcome_message = format!("Welcome {}! You can now chat with others.", username);
                     socket
                         .send_to(welcome_message.as_bytes(), addr)
                         .await
                         .expect("Failed to send data");
                 } else {
-                    println!("Username '{}' is already connected", username);
-
-                    // Envoi d'un message d'erreur si le nom est déjà utilisé
                     let error_message = format!("Error: Username '{}' is already in use", username);
                     socket
                         .send_to(error_message.as_bytes(), addr)
                         .await
                         .expect("Failed to send data");
                 }
-            } else {
-                println!("Invalid CONNECT message received");
-
-                // Envoi d'un message d'erreur pour un message mal formé
-                let error_message = "Error: Invalid CONNECT message format";
-                socket
-                    .send_to(error_message.as_bytes(), addr)
-                    .await
-                    .expect("Failed to send data");
+            }
+        } else if received.starts_with("MSG") {
+            // Gestion des messages "MSG <username>: <message>"
+            if let Some((username, message)) = received.strip_prefix("MSG ").and_then(|msg| msg.split_once(": ")) {
+                if clients.contains_key(username) {
+                    let broadcast_message = format!("{}: {}", username, message);
+                    for (client_username, client_addr) in &clients {
+                        if client_username != username {
+                            socket
+                                .send_to(broadcast_message.as_bytes(), client_addr)
+                                .await
+                                .expect("Failed to send data");
+                        }
+                    }
+                } else {
+                    let error_message = format!("Error: You are not connected as '{}'", username);
+                    socket
+                        .send_to(error_message.as_bytes(), addr)
+                        .await
+                        .expect("Failed to send data");
+                }
             }
         } else {
-            println!("Unknown message type received");
-
-            // Envoi d'un message d'erreur pour un type de message inconnu
             let error_message = "Error: Unknown message type";
             socket
                 .send_to(error_message.as_bytes(), addr)
