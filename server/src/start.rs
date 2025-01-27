@@ -1,13 +1,19 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use tokio::net::UdpSocket;
+use tokio::sync::RwLock;
+
+type Clients = Arc<RwLock<HashMap<String, std::net::SocketAddr>>>;
 
 pub async fn run() {
-    let socket = UdpSocket::bind("0.0.0.0:34254")
-        .await
-        .expect("Failed to bind socket");
+    let socket = Arc::new(
+        UdpSocket::bind("0.0.0.0:34254")
+            .await
+            .expect("Failed to bind socket"),
+    );
     println!("Server running on 0.0.0.0:34254");
 
-    let mut clients: HashMap<String, std::net::SocketAddr> = HashMap::new();
+    let clients: Clients = Arc::new(RwLock::new(HashMap::new()));
     let mut buffer = [0; 1024];
 
     loop {
@@ -16,56 +22,101 @@ pub async fn run() {
             .await
             .expect("Failed to receive data");
 
-        let received = String::from_utf8_lossy(&buffer[..size]);
+        let received = String::from_utf8_lossy(&buffer[..size]).to_string();
         println!("Received '{}' from {}", received, addr);
 
-        if received.starts_with("CONNECT") {
-            // Gestion des messages "CONNECT <username>"
-            if let Some(username) = received.split_whitespace().nth(1) {
-                if !clients.contains_key(username) {
-                    println!("New client connected: {}", username);
-                    clients.insert(username.to_string(), addr);
+        // Cloner les références pour les tâches asynchrones
+        let socket = Arc::clone(&socket);
+        let clients = Arc::clone(&clients);
 
-                    let welcome_message = format!("Welcome {}! You can now chat with others.", username);
-                    socket
-                        .send_to(welcome_message.as_bytes(), addr)
-                        .await
-                        .expect("Failed to send data");
-                } else {
-                    let error_message = format!("Error: Username '{}' is already in use", username);
-                    socket
-                        .send_to(error_message.as_bytes(), addr)
-                        .await
-                        .expect("Failed to send data");
-                }
+        tokio::spawn(async move {
+            if let Err(e) = process_message(&socket, &clients, &received, addr).await {
+                eprintln!("Error processing message: {}", e);
             }
-        } else if received.starts_with("MSG") {
-            // Gestion des messages "MSG <username>: <message>"
-            if let Some((username, message)) = received.strip_prefix("MSG ").and_then(|msg| msg.split_once(": ")) {
-                if clients.contains_key(username) {
-                    let broadcast_message = format!("{}: {}", username, message);
-                    for (client_username, client_addr) in &clients {
-                        if client_username != username {
-                            socket
-                                .send_to(broadcast_message.as_bytes(), client_addr)
-                                .await
-                                .expect("Failed to send data");
-                        }
-                    }
-                } else {
-                    let error_message = format!("Error: You are not connected as '{}'", username);
-                    socket
-                        .send_to(error_message.as_bytes(), addr)
-                        .await
-                        .expect("Failed to send data");
-                }
-            }
-        } else {
+        });
+    }
+}
+
+async fn process_message(
+    socket: &Arc<UdpSocket>,
+    clients: &Clients,
+    message: &str,
+    addr: std::net::SocketAddr,
+) -> Result<(), String> {
+    match message {
+        msg if msg.starts_with("CONNECT") => handle_connect(socket, clients, msg, addr).await?,
+        msg if msg.starts_with("MSG") => handle_message(socket, clients, msg).await?,
+        _ => {
             let error_message = "Error: Unknown message type";
             socket
                 .send_to(error_message.as_bytes(), addr)
                 .await
-                .expect("Failed to send data");
+                .map_err(|e| e.to_string())?;
         }
     }
+    Ok(())
+}
+
+async fn handle_connect(
+    socket: &Arc<UdpSocket>,
+    clients: &Clients,
+    message: &str,
+    addr: std::net::SocketAddr,
+) -> Result<(), String> {
+    if let Some(username) = message.split_whitespace().nth(1) {
+        let mut clients_guard = clients.write().await;
+
+        if !clients_guard.contains_key(username) {
+            println!("New client connected: {}", username);
+            clients_guard.insert(username.to_string(), addr);
+
+            let welcome_message = format!("Welcome {}! You can now chat with others.", username);
+            socket
+                .send_to(welcome_message.as_bytes(), addr)
+                .await
+                .map_err(|e| e.to_string())?;
+        } else {
+            let error_message = format!("Error: Username '{}' is already in use", username);
+            socket
+                .send_to(error_message.as_bytes(), addr)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+async fn handle_message(
+    socket: &Arc<UdpSocket>,
+    clients: &Clients,
+    message: &str,
+) -> Result<(), String> {
+    if let Some((username, msg)) = message.strip_prefix("MSG ").and_then(|m| m.split_once(": ")) {
+        let clients_guard = clients.read().await;
+
+        if clients_guard.contains_key(username) {
+            let broadcast_message = format!("{}: {}", username, msg);
+            broadcast_message_to_all(socket, &clients_guard, &broadcast_message, username).await?;
+        } else {
+            return Err(format!("Error: '{}' is not connected", username));
+        }
+    }
+    Ok(())
+}
+
+async fn broadcast_message_to_all(
+    socket: &Arc<UdpSocket>,
+    clients: &HashMap<String, std::net::SocketAddr>,
+    message: &str,
+    sender: &str,
+) -> Result<(), String> {
+    for (username, client_addr) in clients {
+        if username != sender {
+            socket
+                .send_to(message.as_bytes(), client_addr)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
