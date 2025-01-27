@@ -101,6 +101,8 @@ async fn handle_message(
             return Err(format!("Error: '{}' is not connected", username));
         }
     }
+
+    
     Ok(())
 }
 
