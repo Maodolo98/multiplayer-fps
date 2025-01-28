@@ -5,9 +5,11 @@ pub fn launch_game() {
     App::new()
         .add_plugins(DefaultPlugins)
         .add_systems(Startup, setup) // Utilisation de add_startup_system
+        //.add_systems(Update, button_interaction) // Gestion des interactions des boutons
         .run();
 }
 
+// Configuration initiale
 pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
     // Ajout de la caméra
     commands.spawn(Camera2dBundle::default());
@@ -60,15 +62,16 @@ pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
             parent
                 .spawn(NodeBundle {
                     style: Style {
-                        flex_direction: FlexDirection::Column, // Orientation verticale
+                        flex_direction: FlexDirection::Column,  // Orientation verticale
                         justify_content: JustifyContent::Center, // Centrage vertical
-                        align_items: AlignItems::Center,       // Alignement horizontal centré
+                        align_items: AlignItems::Center,        // Alignement horizontal centré
                         ..Default::default()
                     },
                     background_color: Color::NONE.into(), // Pas de couleur de fond
                     ..Default::default()
                 })
                 .with_children(|column| {
+                    
                     // Bouton "Play"
                     column
                         .spawn(ButtonBundle {
@@ -125,5 +128,109 @@ pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                             });
                         });
                 });
+
+            // Nouveau conteneur en bas de l'interface
+            parent
+                .spawn(NodeBundle {
+                    style: Style {
+                        width: Val::Percent(100.0),
+                        height: Val::Px(150.0), // Taille de la zone de communication
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::FlexStart,
+                        align_items: AlignItems::Stretch,
+                        padding: UiRect::all(Val::Px(10.0)),
+                        ..Default::default()
+                    },
+                    background_color: Color::rgb(0.1, 0.1, 0.3).into(), // Couleur de fond sombre
+                    ..Default::default()
+                })
+                .with_children(|parent| {
+                    // Exemple : Ajout de texte
+                    parent.spawn(TextBundle {
+                        text: Text::from_section(
+                            "Message ici", // Texte affiché
+                            TextStyle {
+                                font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                                font_size: 20.0,
+                                color: Color::WHITE,
+                            },
+                        ),
+                        ..Default::default()
+                    });
+
+                    // Zone de saisie avec bouton d'envoi
+                    parent
+                        .spawn(NodeBundle {
+                            style: Style {
+                                width: Val::Percent(100.0),
+                                height: Val::Percent(30.0),
+                                flex_direction: FlexDirection::Row,
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        })
+                        .with_children(|input| {
+                            // Champ de texte
+                            input.spawn(NodeBundle {
+                                style: Style {
+                                    width: Val::Percent(80.0),
+                                    height: Val::Px(40.0),
+                                    ..Default::default()
+                                },
+                                background_color: Color::rgb(1.0, 1.0, 1.0).into(), // Couleur blanche
+                                ..Default::default()
+                            });
+
+                            // Bouton "Envoyer"
+                            input
+                                .spawn(ButtonBundle {
+                                    style: Style {
+                                        width: Val::Px(100.0),
+                                        height: Val::Px(40.0),
+                                        justify_content: JustifyContent::Center,
+                                        align_items: AlignItems::Center,
+                                        ..Default::default()
+                                    },
+                                    background_color: Color::rgb(0.2, 0.5, 0.8).into(),
+                                    ..Default::default()
+                                })
+                                .with_children(|button| {
+                                    button.spawn(TextBundle {
+                                        text: Text::from_section(
+                                            "Envoyer",
+                                            TextStyle {
+                                                font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                                                font_size: 20.0,
+                                                color: Color::WHITE,
+                                            },
+                                        ),
+                                        ..Default::default()
+                                    });
+                                });
+                        });
+                });
         });
 }
+
+// Système pour gérer les interactions avec les boutons
+/* fn button_interaction(
+    mut interaction_query: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<Button>)>,
+) {
+    for (interaction, mut color) in &mut interaction_query {
+        match *interaction {
+            Interaction::Clicked => {
+                *color = Color::rgb(0.5, 0.5, 0.5).into(); // Exemple d'effet sur clic
+                println!("Bouton cliqué !");
+            }
+            Interaction::Hovered => {
+                *color = Color::rgb(0.7, 0.7, 0.7).into(); // Exemple d'effet au survol
+            }
+            Interaction::None => {
+                *color = Color::rgb(0.2, 0.5, 0.8).into(); // Couleur par défaut
+            }
+        }
+    }
+}
+ */
