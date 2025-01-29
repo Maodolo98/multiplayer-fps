@@ -1,22 +1,53 @@
+// windows.rs
 use bevy::app::AppExit;
 use bevy::prelude::*;
+use crate::maps::{setup_maze, player_movement}; 
+
 #[derive(Component)]
 struct PlayButton;
 
 #[derive(Component)]
+struct MenuCamera;
+
+#[derive(Component)]
 struct QuitButton;
+
+#[derive(States, Default, Debug, Clone, Eq, PartialEq, Hash)]
+enum GameState {
+    #[default]
+    Menu,
+    Game,
+}
 
 pub fn launch_game() {
     App::new()
+        .add_state::<GameState>()
         .add_plugins(DefaultPlugins)
         .add_systems(Startup, setup)
-        .add_systems(Update, (handle_play_button, handle_quit_button))
+        .add_systems(Update, (
+            handle_play_button,
+            handle_quit_button
+        ).run_if(in_state(GameState::Menu)))
+        .add_systems(OnEnter(GameState::Game), (cleanup_menu, setup_maze))
+        .add_systems(Update, player_movement.run_if(in_state(GameState::Game)))
         .run();
+}
+
+fn cleanup_menu(
+    mut commands: Commands,
+    menu_query: Query<Entity, Or<(With<MenuCamera>, With<Button>, With<Node>)>>,
+) {
+    for entity in menu_query.iter() {
+        commands.entity(entity).despawn_recursive();
+    }
 }
 
 pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
     // La caméra et le conteneur principal restent les mêmes...
-    commands.spawn(Camera2dBundle::default());
+    commands.spawn((
+        Camera2dBundle::default(),
+        MenuCamera  // Marqueur pour identifier la caméra du menu
+    ));
 
     commands
         .spawn(NodeBundle {
@@ -144,17 +175,12 @@ fn handle_play_button(
         (&Interaction, &mut BackgroundColor),
         (Changed<Interaction>, With<Button>, With<PlayButton>),
     >,
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
+    mut next_state: ResMut<NextState<GameState>>,
 ) {
     for (interaction, mut background_color) in &mut interaction_query {
         match *interaction {
             Interaction::Pressed => {
-                println!("Chargement de la carte...");
-                commands.spawn(SceneBundle {
-                    scene: asset_server.load("scenes/map.gltf#Scene0"),
-                    ..default()
-                });
+                next_state.set(GameState::Game);
                 *background_color = Color::rgb(0.1, 0.5, 0.1).into();
             }
             Interaction::Hovered => {
@@ -166,7 +192,6 @@ fn handle_play_button(
         }
     }
 }
-
 // Système pour le bouton Quitter
 fn handle_quit_button(
     mut interaction_query: Query<
