@@ -270,53 +270,60 @@ pub fn setup_maze(
         }
     }
 }
+use bevy::prelude::*;
 
 pub fn player_movement(
     keyboard_input: Res<Input<KeyCode>>,
     mut player_query: Query<&mut Transform, With<Player>>,
     wall_query: Query<&Wall, Without<Player>>,
-    time: Res<Time>
+    time: Res<Time>,
 ) {
-    let speed = 5.0;
-    let collision_distance = 1.5;
+    let move_speed = 5.0;      // Vitesse de déplacement
+    let rotation_speed = 2.0;  // Vitesse de rotation
+    let collision_distance = 0.5; // Distance de détection des murs
 
     for mut transform in player_query.iter_mut() {
-        let forward = transform.forward();
-        let right = transform.right();
-        let mut move_speed = Vec3::ZERO;
-        
-        if keyboard_input.pressed(KeyCode::Z) {
-            move_speed += forward;
-        }
-        if keyboard_input.pressed(KeyCode::S) {
-            move_speed -= forward;
-        }
+        let mut move_direction = Vec3::ZERO;
+
+        // Rotation du joueur à gauche/droite
         if keyboard_input.pressed(KeyCode::Q) {
-            move_speed -= right;
+            transform.rotation *= Quat::from_rotation_y(rotation_speed * time.delta_seconds());
         }
         if keyboard_input.pressed(KeyCode::D) {
-            move_speed += right;
+            transform.rotation *= Quat::from_rotation_y(-rotation_speed * time.delta_seconds());
         }
 
-        if move_speed != Vec3::ZERO {
-            let proposed_position = transform.translation + move_speed.normalize() * speed * time.delta_seconds();
-            
-            let collision = wall_query.iter().any(|wall| {
-                let distance = proposed_position.distance(wall.position);
-                distance < collision_distance
-            });
+        // Déplacement vers l'avant/arrière selon la rotation actuelle
+        if keyboard_input.pressed(KeyCode::Z) {
+            move_direction += transform.forward();
+        }
+        if keyboard_input.pressed(KeyCode::S) {
+            move_direction -= transform.forward();
+        }
 
-            if !collision {
+        if move_direction != Vec3::ZERO {
+            let move_offset = move_direction.normalize() * move_speed * time.delta_seconds();
+            let proposed_position = transform.translation + move_offset;
+
+            // Vérification des collisions avec les murs
+            let mut collision_detected = false;
+            for wall in wall_query.iter() {
+                let wall_min = wall.position - (wall.size / 2.0);
+                let wall_max = wall.position + (wall.size / 2.0);
+
+                if proposed_position.x > wall_min.x - collision_distance &&
+                   proposed_position.x < wall_max.x + collision_distance &&
+                   proposed_position.z > wall_min.z - collision_distance &&
+                   proposed_position.z < wall_max.z + collision_distance {
+                    collision_detected = true;
+                    break;
+                }
+            }
+
+            // Appliquer le déplacement si aucune collision n'est détectée
+            if !collision_detected {
                 transform.translation = proposed_position;
             }
-        }
-
-        // Rotation
-        if keyboard_input.pressed(KeyCode::Left) {
-            transform.rotate_y(2.0 * time.delta_seconds());
-        }
-        if keyboard_input.pressed(KeyCode::Right) {
-            transform.rotate_y(-2.0 * time.delta_seconds());
         }
     }
 }
