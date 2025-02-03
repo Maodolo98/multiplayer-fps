@@ -1,20 +1,54 @@
+// windows.rs
+use bevy::app::AppExit;
 use bevy::prelude::*;
+use crate::maps::{setup_maze, player_movement}; 
 
-// Fonction pour lancer le jeu avec Bevy
+#[derive(Component)]
+struct PlayButton;
+
+#[derive(Component)]
+struct MenuCamera;
+
+#[derive(Component)]
+struct QuitButton;
+
+#[derive(States, Default, Debug, Clone, Eq, PartialEq, Hash)]
+enum GameState {
+    #[default]
+    Menu,
+    Game,
+}
+
 pub fn launch_game() {
     App::new()
+        .add_state::<GameState>()
         .add_plugins(DefaultPlugins)
-        .add_systems(Startup, setup) // Utilisation de add_startup_system
-        //.add_systems(Update, button_interaction) // Gestion des interactions des boutons
+        .add_systems(Startup, setup)
+        .add_systems(Update, (
+            handle_play_button,
+            handle_quit_button
+        ).run_if(in_state(GameState::Menu)))
+        .add_systems(OnEnter(GameState::Game), (cleanup_menu, setup_maze))
+        .add_systems(Update, player_movement.run_if(in_state(GameState::Game)))
         .run();
 }
 
-// Configuration initiale
-pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
-    // Ajout de la caméra
-    commands.spawn(Camera2dBundle::default());
+fn cleanup_menu(
+    mut commands: Commands,
+    menu_query: Query<Entity, Or<(With<MenuCamera>, With<Button>, With<Node>)>>,
+) {
+    for entity in menu_query.iter() {
+        commands.entity(entity).despawn_recursive();
+    }
+}
 
-    // Création d'un conteneur principal
+pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
+    // La caméra et le conteneur principal restent les mêmes...
+    commands.spawn((
+        Camera2dBundle::default(),
+        MenuCamera  // Marqueur pour identifier la caméra du menu
+    ));
+
     commands
         .spawn(NodeBundle {
             style: Style {
@@ -25,36 +59,35 @@ pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                 align_items: AlignItems::Center,
                 ..Default::default()
             },
-            background_color: Color::rgb(0.05, 0.05, 0.2).into(), // Bleu très sombre
+            background_color: Color::rgb(0.05, 0.05, 0.2).into(),
             ..Default::default()
         })
         .with_children(|parent| {
-            // Ajout du texte centré en haut
+            // Titre et image restent les mêmes...
             parent.spawn(TextBundle {
                 text: Text::from_section(
-                    "Bienvenue Multiplayer", // Texte à afficher
+                    "Bienvenue Multiplayer",
                     TextStyle {
-                        font: asset_server.load("fonts/FiraSans-Bold.ttf"), // Charger la police
-                        font_size: 60.0,                                    // Taille du texte
-                        color: Color::WHITE,                                // Couleur du texte
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 60.0,
+                        color: Color::WHITE,
                     },
                 ),
                 style: Style {
-                    margin: UiRect::all(Val::Px(10.0)), // Marges autour du texte
+                    margin: UiRect::all(Val::Px(10.0)),
                     ..Default::default()
                 },
                 ..Default::default()
             });
 
-            // Ajout de l'image entre le titre et les boutons
             parent.spawn(ImageBundle {
                 style: Style {
-                    width: Val::Px(300.0),              // Largeur de l'image
-                    height: Val::Px(500.0),             // Hauteur de l'image
-                    margin: UiRect::all(Val::Px(10.0)), // Marges autour de l'image
+                    width: Val::Px(300.0),
+                    height: Val::Px(500.0),
+                    margin: UiRect::all(Val::Px(10.0)),
                     ..Default::default()
                 },
-                image: UiImage::from(asset_server.load("game_soldat.png")), // Chemin de l'image
+                image: UiImage::from(asset_server.load("game_soldat.png")),
                 ..Default::default()
             });
 
@@ -62,175 +95,122 @@ pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
             parent
                 .spawn(NodeBundle {
                     style: Style {
-                        flex_direction: FlexDirection::Column,  // Orientation verticale
-                        justify_content: JustifyContent::Center, // Centrage vertical
-                        align_items: AlignItems::Center,        // Alignement horizontal centré
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
                         ..Default::default()
                     },
-                    background_color: Color::NONE.into(), // Pas de couleur de fond
+                    background_color: Color::NONE.into(),
                     ..Default::default()
                 })
                 .with_children(|column| {
-                    
-                    // Bouton "Play"
+                    // Bouton Play avec le composant PlayButton
                     column
-                        .spawn(ButtonBundle {
-                            style: Style {
-                                width: Val::Px(150.0),                   // Largeur du bouton
-                                height: Val::Px(50.0),                   // Hauteur du bouton
-                                justify_content: JustifyContent::Center, // Centrage horizontal du texte
-                                align_items: AlignItems::Center, // Centrage vertical du texte
-                                margin: UiRect::all(Val::Px(10.0)), // Marges autour du bouton
-                                ..Default::default()
-                            },
-                            background_color: Color::rgb(0.2, 0.5, 0.8).into(), // Couleur du bouton
-                            ..Default::default()
-                        })
-                        .with_children(|button| {
-                            button.spawn(TextBundle {
-                                text: Text::from_section(
-                                    "Play", // Texte du bouton
-                                    TextStyle {
-                                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                                        font_size: 30.0,
-                                        color: Color::WHITE,
-                                    },
-                                ),
-                                ..Default::default()
-                            });
-                        });
-
-                    // Bouton "Quitter"
-                    column
-                        .spawn(ButtonBundle {
-                            style: Style {
-                                width: Val::Px(150.0),                   // Largeur du bouton
-                                height: Val::Px(50.0),                   // Hauteur du bouton
-                                justify_content: JustifyContent::Center, // Centrage horizontal du texte
-                                align_items: AlignItems::Center, // Centrage vertical du texte
-                                margin: UiRect::all(Val::Px(10.0)), // Marges autour du bouton
-                                ..Default::default()
-                            },
-                            background_color: Color::rgb(0.8, 0.2, 0.2).into(), // Couleur du bouton
-                            ..Default::default()
-                        })
-                        .with_children(|button| {
-                            button.spawn(TextBundle {
-                                text: Text::from_section(
-                                    "Quitter", // Texte du bouton
-                                    TextStyle {
-                                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                                        font_size: 30.0,
-                                        color: Color::WHITE,
-                                    },
-                                ),
-                                ..Default::default()
-                            });
-                        });
-                });
-
-            // Nouveau conteneur en bas de l'interface
-            parent
-                .spawn(NodeBundle {
-                    style: Style {
-                        width: Val::Percent(100.0),
-                        height: Val::Px(150.0), // Taille de la zone de communication
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::FlexStart,
-                        align_items: AlignItems::Stretch,
-                        padding: UiRect::all(Val::Px(10.0)),
-                        ..Default::default()
-                    },
-                    background_color: Color::rgb(0.1, 0.1, 0.3).into(), // Couleur de fond sombre
-                    ..Default::default()
-                })
-                .with_children(|parent| {
-                    // Exemple : Ajout de texte
-                    parent.spawn(TextBundle {
-                        text: Text::from_section(
-                            "Message ici", // Texte affiché
-                            TextStyle {
-                                font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                                font_size: 20.0,
-                                color: Color::WHITE,
-                            },
-                        ),
-                        ..Default::default()
-                    });
-
-                    // Zone de saisie avec bouton d'envoi
-                    parent
-                        .spawn(NodeBundle {
-                            style: Style {
-                                width: Val::Percent(100.0),
-                                height: Val::Percent(30.0),
-                                flex_direction: FlexDirection::Row,
-                                justify_content: JustifyContent::SpaceBetween,
-                                align_items: AlignItems::Center,
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        })
-                        .with_children(|input| {
-                            // Champ de texte
-                            input.spawn(NodeBundle {
+                        .spawn((
+                            ButtonBundle {
                                 style: Style {
-                                    width: Val::Percent(80.0),
-                                    height: Val::Px(40.0),
+                                    width: Val::Px(150.0),
+                                    height: Val::Px(50.0),
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::Center,
+                                    margin: UiRect::all(Val::Px(10.0)),
                                     ..Default::default()
                                 },
-                                background_color: Color::rgb(1.0, 1.0, 1.0).into(), // Couleur blanche
+                                background_color: Color::rgb(0.2, 0.5, 0.8).into(),
+                                ..Default::default()
+                            },
+                            PlayButton, // Ajout du composant PlayButton
+                        ))
+                        .with_children(|button| {
+                            button.spawn(TextBundle {
+                                text: Text::from_section(
+                                    "Play",
+                                    TextStyle {
+                                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                                        font_size: 30.0,
+                                        color: Color::WHITE,
+                                    },
+                                ),
                                 ..Default::default()
                             });
+                        });
 
-                            // Bouton "Envoyer"
-                            input
-                                .spawn(ButtonBundle {
-                                    style: Style {
-                                        width: Val::Px(100.0),
-                                        height: Val::Px(40.0),
-                                        justify_content: JustifyContent::Center,
-                                        align_items: AlignItems::Center,
-                                        ..Default::default()
-                                    },
-                                    background_color: Color::rgb(0.2, 0.5, 0.8).into(),
+                    // Bouton Quitter avec le composant QuitButton
+                    column
+                        .spawn((
+                            ButtonBundle {
+                                style: Style {
+                                    width: Val::Px(150.0),
+                                    height: Val::Px(50.0),
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::Center,
+                                    margin: UiRect::all(Val::Px(10.0)),
                                     ..Default::default()
-                                })
-                                .with_children(|button| {
-                                    button.spawn(TextBundle {
-                                        text: Text::from_section(
-                                            "Envoyer",
-                                            TextStyle {
-                                                font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                                                font_size: 20.0,
-                                                color: Color::WHITE,
-                                            },
-                                        ),
-                                        ..Default::default()
-                                    });
-                                });
+                                },
+                                background_color: Color::rgb(0.8, 0.2, 0.2).into(),
+                                ..Default::default()
+                            },
+                            QuitButton, // Ajout du composant QuitButton
+                        ))
+                        .with_children(|button| {
+                            button.spawn(TextBundle {
+                                text: Text::from_section(
+                                    "Quitter",
+                                    TextStyle {
+                                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                                        font_size: 30.0,
+                                        color: Color::WHITE,
+                                    },
+                                ),
+                                ..Default::default()
+                            });
                         });
                 });
         });
 }
 
-// Système pour gérer les interactions avec les boutons
-/* fn button_interaction(
-    mut interaction_query: Query<(&Interaction, &mut BackgroundColor), (Changed<Interaction>, With<Button>)>,
+// Système spécifique pour le bouton Play
+fn handle_play_button(
+    mut interaction_query: Query<
+        (&Interaction, &mut BackgroundColor),
+        (Changed<Interaction>, With<Button>, With<PlayButton>),
+    >,
+    mut next_state: ResMut<NextState<GameState>>,
 ) {
-    for (interaction, mut color) in &mut interaction_query {
+    for (interaction, mut background_color) in &mut interaction_query {
         match *interaction {
-            Interaction::Clicked => {
-                *color = Color::rgb(0.5, 0.5, 0.5).into(); // Exemple d'effet sur clic
-                println!("Bouton cliqué !");
+            Interaction::Pressed => {
+                next_state.set(GameState::Game);
+                *background_color = Color::rgb(0.1, 0.5, 0.1).into();
             }
             Interaction::Hovered => {
-                *color = Color::rgb(0.7, 0.7, 0.7).into(); // Exemple d'effet au survol
+                *background_color = Color::rgb(0.3, 0.8, 0.3).into();
             }
             Interaction::None => {
-                *color = Color::rgb(0.2, 0.5, 0.8).into(); // Couleur par défaut
+                *background_color = Color::rgb(0.2, 0.7, 0.2).into();
             }
         }
     }
 }
- */
+// Système pour le bouton Quitter
+fn handle_quit_button(
+    mut interaction_query: Query<
+        (&Interaction, &mut BackgroundColor),
+        (Changed<Interaction>, With<Button>, With<QuitButton>),
+    >,
+    mut exit: EventWriter<AppExit>,
+) {
+    for (interaction, mut background_color) in &mut interaction_query {
+        match *interaction {
+            Interaction::Pressed => {
+                exit.send(AppExit);
+            }
+            Interaction::Hovered => {
+                *background_color = Color::rgb(0.9, 0.3, 0.3).into();
+            }
+            Interaction::None => {
+                *background_color = Color::rgb(0.8, 0.2, 0.2).into();
+            }
+        }
+    }
+}
