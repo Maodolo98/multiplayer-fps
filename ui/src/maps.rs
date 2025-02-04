@@ -1,6 +1,7 @@
 //maps.rs
 
 use bevy::prelude::*;
+use bevy::input::mouse::MouseMotion;
 use rand::seq::SliceRandom;
 use rand::thread_rng;
 
@@ -22,7 +23,6 @@ pub fn setup_maze(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    asset_server: Res<AssetServer>,
 ) {
     const GRID_WIDTH: usize = 10;
     const GRID_HEIGHT: usize = 10;
@@ -270,40 +270,59 @@ pub fn setup_maze(
         }
     }
 }
-use bevy::prelude::*;
+
 
 pub fn player_movement(
     keyboard_input: Res<Input<KeyCode>>,
+    mut mouse_motion: EventReader<MouseMotion>,
     mut player_query: Query<&mut Transform, With<Player>>,
     wall_query: Query<&Wall, Without<Player>>,
     time: Res<Time>,
 ) {
     let move_speed = 5.0;      // Vitesse de déplacement
-    let rotation_speed = 2.0;  // Vitesse de rotation
+    let mouse_sensitivity = 0.001; // Sensibilité de la souris
     let collision_distance = 0.5; // Distance de détection des murs
+
+    // Récupérer uniquement le mouvement horizontal de la souris
+    let mouse_delta = mouse_motion.iter().fold(Vec2::ZERO, |acc, ev| acc + ev.delta);
 
     for mut transform in player_query.iter_mut() {
         let mut move_direction = Vec3::ZERO;
 
-        // Rotation du joueur à gauche/droite
-        if keyboard_input.pressed(KeyCode::Q) {
-            transform.rotation *= Quat::from_rotation_y(rotation_speed * time.delta_seconds());
-        }
-        if keyboard_input.pressed(KeyCode::D) {
-            transform.rotation *= Quat::from_rotation_y(-rotation_speed * time.delta_seconds());
+        // Rotation de la caméra uniquement sur l'axe Y (horizontal)
+        if mouse_delta.x != 0.0 {
+            transform.rotation = transform.rotation * Quat::from_rotation_y(-mouse_delta.x * mouse_sensitivity);
         }
 
+        // S'assurer que la hauteur reste constante
+        transform.translation.y = 1.5; // Hauteur fixe du joueur
+
         // Déplacement vers l'avant/arrière selon la rotation actuelle
-        if keyboard_input.pressed(KeyCode::Z) {
-            move_direction += transform.forward();
+        if keyboard_input.pressed(KeyCode::Up) {
+            // Calculer le déplacement en ignorant le composant vertical
+            let forward = transform.forward();
+            move_direction += Vec3::new(forward.x, 0.0, forward.z);
         }
-        if keyboard_input.pressed(KeyCode::S) {
-            move_direction -= transform.forward();
+        if keyboard_input.pressed(KeyCode::Down) {
+            let forward = transform.forward();
+            move_direction -= Vec3::new(forward.x, 0.0, forward.z);
+        }
+        
+        // Déplacement latéral (strafing)
+        if keyboard_input.pressed(KeyCode::Left) {
+            let right = transform.right();
+            move_direction -= Vec3::new(right.x, 0.0, right.z);
+        }
+        if keyboard_input.pressed(KeyCode::Right) {
+            let right = transform.right();
+            move_direction += Vec3::new(right.x, 0.0, right.z);
         }
 
         if move_direction != Vec3::ZERO {
             let move_offset = move_direction.normalize() * move_speed * time.delta_seconds();
-            let proposed_position = transform.translation + move_offset;
+            let mut proposed_position = transform.translation + move_offset;
+            // S'assurer que la hauteur reste constante même après le déplacement
+            proposed_position.y = 1.5;
 
             // Vérification des collisions avec les murs
             let mut collision_detected = false;
@@ -325,5 +344,21 @@ pub fn player_movement(
                 transform.translation = proposed_position;
             }
         }
+    }
+}
+
+// Système pour capturer/libérer le curseur de la souris
+pub fn toggle_cursor_lock(
+    keyboard_input: Res<Input<KeyCode>>,
+    mut windows: Query<&mut Window>,
+) {
+    let mut window = windows.single_mut();
+    
+    if keyboard_input.just_pressed(KeyCode::Escape) {
+        window.cursor.grab_mode = match window.cursor.grab_mode {
+            bevy::window::CursorGrabMode::None => bevy::window::CursorGrabMode::Locked,
+            _ => bevy::window::CursorGrabMode::None,
+        };
+        window.cursor.visible = !window.cursor.visible;
     }
 }

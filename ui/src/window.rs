@@ -1,7 +1,8 @@
 // windows.rs
+use crate::maps::toggle_cursor_lock;
+use crate::maps::{player_movement, setup_maze};
 use bevy::app::AppExit;
 use bevy::prelude::*;
-use crate::maps::{setup_maze, player_movement}; 
 
 #[derive(Component)]
 struct PlayButton;
@@ -24,12 +25,15 @@ pub fn launch_game() {
         .add_state::<GameState>()
         .add_plugins(DefaultPlugins)
         .add_systems(Startup, setup)
-        .add_systems(Update, (
-            handle_play_button,
-            handle_quit_button
-        ).run_if(in_state(GameState::Menu)))
+        .add_systems(
+            Update,
+            (handle_play_button, handle_quit_button).run_if(in_state(GameState::Menu)),
+        )
         .add_systems(OnEnter(GameState::Game), (cleanup_menu, setup_maze))
-        .add_systems(Update, player_movement.run_if(in_state(GameState::Game)))
+        .add_systems(
+            Update,
+            (player_movement, toggle_cursor_lock).run_if(in_state(GameState::Game)),
+        )
         .run();
 }
 
@@ -46,7 +50,7 @@ pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
     // La caméra et le conteneur principal restent les mêmes...
     commands.spawn((
         Camera2dBundle::default(),
-        MenuCamera  // Marqueur pour identifier la caméra du menu
+        MenuCamera, // Marqueur pour identifier la caméra du menu
     ));
 
     commands
