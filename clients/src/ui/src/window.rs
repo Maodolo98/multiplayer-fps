@@ -1,6 +1,7 @@
 // windows.rs
 use crate::maps::toggle_cursor_lock;
 use crate::maps::{player_movement, setup_maze};
+use crate::minimap::{setup_minimap, update_minimap, draw_minimap_walls};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 
@@ -29,14 +30,21 @@ pub fn launch_game() {
             Update,
             (handle_play_button, handle_quit_button).run_if(in_state(GameState::Menu)),
         )
-        .add_systems(OnEnter(GameState::Game), (cleanup_menu, setup_maze))
+        .add_systems(OnEnter(GameState::Game), (cleanup_menu, setup_maze, setup_minimap))
         .add_systems(
             Update,
-            (player_movement, toggle_cursor_lock).run_if(in_state(GameState::Game)),
+            (
+                player_movement, 
+                toggle_cursor_lock,
+                update_minimap,
+            ).run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            Update,
+            draw_minimap_walls.run_if(in_state(GameState::Game))
         )
         .run();
 }
-
 fn cleanup_menu(
     mut commands: Commands,
     menu_query: Query<Entity, Or<(With<MenuCamera>, With<Button>, With<Node>)>>,

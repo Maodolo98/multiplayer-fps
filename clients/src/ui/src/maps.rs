@@ -15,8 +15,8 @@ pub struct Player;
 
 #[derive(Component)]
 pub struct Wall {
-    position: Vec3,
-    size: Vec3,
+   pub position: Vec3,
+   pub size: Vec3,
 }
 
 pub fn setup_maze(
