@@ -1,3 +1,4 @@
 pub mod window;
 pub mod maps;
-mod minimap; 
+mod minimap;
+pub mod fps_display; 

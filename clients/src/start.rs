@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 use tokio::net::UdpSocket;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::mpsc;
 use tokio::spawn;
 use ui::window::*;
 

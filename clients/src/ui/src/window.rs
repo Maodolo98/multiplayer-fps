@@ -1,8 +1,10 @@
+use crate::fps_display::{setup_fps_text, update_fps_text};
 // windows.rs
 use crate::maps::toggle_cursor_lock;
 use crate::maps::{player_movement, setup_maze};
 use crate::minimap::{setup_minimap, update_minimap, draw_minimap_walls};
 use bevy::app::AppExit;
+use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
 
 #[derive(Component)]
@@ -25,18 +27,20 @@ pub fn launch_game() {
     App::new()
         .add_state::<GameState>()
         .add_plugins(DefaultPlugins)
+        .add_plugin(FrameTimeDiagnosticsPlugin) // Nécessaire pour récupérer les FPS
         .add_systems(Startup, setup)
         .add_systems(
             Update,
             (handle_play_button, handle_quit_button).run_if(in_state(GameState::Menu)),
         )
-        .add_systems(OnEnter(GameState::Game), (cleanup_menu, setup_maze, setup_minimap))
+        .add_systems(OnEnter(GameState::Game), (cleanup_menu, setup_maze, setup_minimap,setup_fps_text))
         .add_systems(
             Update,
             (
                 player_movement, 
                 toggle_cursor_lock,
                 update_minimap,
+                update_fps_text
             ).run_if(in_state(GameState::Game)),
         )
         .add_systems(
