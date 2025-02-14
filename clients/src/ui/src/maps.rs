@@ -4,6 +4,9 @@ use bevy::prelude::*;
 use bevy::input::mouse::MouseMotion;
 use rand::seq::SliceRandom;
 use rand::thread_rng;
+use std::sync::Arc;
+use tokio::net::UdpSocket;
+use std::net::*;
 
 #[derive(Component, Clone)]
 pub struct MazeCell {
@@ -19,6 +22,35 @@ pub struct Wall {
    pub size: Vec3,
 }
 
+
+
+#[derive(Resource)]
+pub struct NetworkResource {
+    pub socket: Arc<UdpSocket>,
+    pub server_addr: SocketAddr,
+}
+
+pub fn send_player_position(
+    player_query: Query<(&Transform, &Player)>,
+    network: Res<NetworkResource>,
+) {
+    for (transform, _) in player_query.iter() {
+        let position_message = format!(
+            "POSITION {} x= {}  y={} z={}",
+            "player1",
+            transform.translation.x,
+            transform.translation.y,
+            transform.translation.z
+        );
+
+        if let Err(e) = network.socket.try_send_to(
+            position_message.as_bytes(),
+            network.server_addr, // Ajout de l'adresse de destination
+        ) {
+            eprintln!("Erreur envoi position: {}", e);
+        }
+    }
+}
 pub fn setup_maze(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,

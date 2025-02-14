@@ -1,11 +1,15 @@
-use crate::fps_display::{setup_fps_text, update_fps_text};
-// windows.rs
-use crate::maps::toggle_cursor_lock;
-use crate::maps::{player_movement, setup_maze};
-use crate::minimap::{setup_minimap, update_minimap, draw_minimap_walls};
+use bevy::prelude::*;
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
-use bevy::prelude::*;
+use std::sync::Arc;
+use tokio::net::UdpSocket;
+use crate::maps::{player_movement, setup_maze, NetworkResource, send_player_position};
+use crate::minimap::{setup_minimap, update_minimap, draw_minimap_walls};
+use crate::fps_display::{setup_fps_text, update_fps_text};
+use crate::maps::toggle_cursor_lock;
+use std::net::*;
+
+   
 
 #[derive(Component)]
 struct PlayButton;
@@ -23,30 +27,37 @@ enum GameState {
     Game,
 }
 
-pub fn launch_game() {
+pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String) {
+    let server_addr: SocketAddr = server_addr.parse().expect("Invalid server address");
     App::new()
-        .add_state::<GameState>()
-        .add_plugins(DefaultPlugins)
-        .add_plugin(FrameTimeDiagnosticsPlugin) // Nécessaire pour récupérer les FPS
+    .add_state::<GameState>()
+    .add_plugins(DefaultPlugins)
+    .add_plugin(FrameTimeDiagnosticsPlugin)
+    .insert_resource(NetworkResource {
+        socket,
+        server_addr,
+    })
         .add_systems(Startup, setup)
         .add_systems(
             Update,
             (handle_play_button, handle_quit_button).run_if(in_state(GameState::Menu)),
         )
-        .add_systems(OnEnter(GameState::Game), (cleanup_menu, setup_maze, setup_minimap,setup_fps_text))
+        .add_systems(
+            OnEnter(GameState::Game),
+            (cleanup_menu, setup_maze, setup_minimap, setup_fps_text),
+        )
         .add_systems(
             Update,
             (
-                player_movement, 
+                player_movement,
                 toggle_cursor_lock,
                 update_minimap,
-                update_fps_text
-            ).run_if(in_state(GameState::Game)),
+                update_fps_text,
+                send_player_position,
+            )
+                .run_if(in_state(GameState::Game)),
         )
-        .add_systems(
-            Update,
-            draw_minimap_walls.run_if(in_state(GameState::Game))
-        )
+        .add_systems(Update, draw_minimap_walls.run_if(in_state(GameState::Game)))
         .run();
 }
 fn cleanup_menu(
