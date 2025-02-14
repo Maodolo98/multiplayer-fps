@@ -7,7 +7,7 @@ use crate::maps::{player_movement, setup_maze, NetworkResource, send_player_posi
 use crate::minimap::{setup_minimap, update_minimap, draw_minimap_walls};
 use crate::fps_display::{setup_fps_text, update_fps_text};
 use crate::maps::toggle_cursor_lock;
-use std::net::*;
+use std::{net::*, usize};
 
    
 
@@ -27,7 +27,7 @@ enum GameState {
     Game,
 }
 
-pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String) {
+pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String) {
     let server_addr: SocketAddr = server_addr.parse().expect("Invalid server address");
     App::new()
     .add_state::<GameState>()
@@ -36,6 +36,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String) {
     .insert_resource(NetworkResource {
         socket,
         server_addr,
+        username,
     })
         .add_systems(Startup, setup)
         .add_systems(

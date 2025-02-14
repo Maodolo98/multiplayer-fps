@@ -28,6 +28,7 @@ pub struct Wall {
 pub struct NetworkResource {
     pub socket: Arc<UdpSocket>,
     pub server_addr: SocketAddr,
+    pub username: String,
 }
 
 pub fn send_player_position(
@@ -37,7 +38,7 @@ pub fn send_player_position(
     for (transform, _) in player_query.iter() {
         let position_message = format!(
             "POSITION {} x= {}  y={} z={}",
-            "player1",
+            network.username,
             transform.translation.x,
             transform.translation.y,
             transform.translation.z

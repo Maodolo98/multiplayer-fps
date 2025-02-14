@@ -50,7 +50,7 @@ pub async fn run() {
     });
 
     // Lancer le jeu avec le socket et l'adresse du serveur
-    launch_game(socket, server_addr);
+    launch_game(socket, server_addr,username);
 }
 
 
