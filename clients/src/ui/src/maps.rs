@@ -54,6 +54,71 @@ pub fn send_player_position(
         }
     }
 }
+
+
+// Fonction pour recevoir et traiter les positions des joueurs
+pub fn receive_player_positions(
+    //mut commands: Commands,
+    network: Res<NetworkResource>,
+    //mut other_players: ResMut<OtherPlayers>,
+   /*  mut player_entities: Query<(Entity, &mut Transform, &Player)>,
+    asset_server: Res<AssetServer>, */
+) {
+    let mut buffer = [0; 1024];
+    
+    // Vérifier si des données sont disponibles sur le socket
+    if let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
+        let message = String::from_utf8_lossy(&buffer[..size]).to_string();
+        
+        // Traiter uniquement les messages de position
+        if message.starts_with("POSITION") {
+            // Analyser le message de position
+            // Format attendu: "POSITION username x= 123.4 y=56.7 z=89.0"
+            let parts: Vec<&str> = message.split_whitespace().collect();
+            
+          
+                
+                // Extraire les coordonnées x, y, z
+                let x = parts[3].trim_start_matches("x=").parse::<f32>().unwrap_or(0.0);
+                let y = parts[5].trim_start_matches("y=").parse::<f32>().unwrap_or(0.0);
+                let z = parts[7].trim_start_matches("z=").parse::<f32>().unwrap_or(0.0);
+                
+
+                println!("x{} y{} z{}", x,y,z);
+
+
+
+                let username = "..."; // Extrait du message
+                let position = Vec3::new(x, y, z);
+                
+                // Vérifier si le joueur existe déjà - SANS modifier les entités ici
+               
+               // let position = Vec3::new(x, y, z);
+                
+                // Mettre à jour la position dans notre HashMap
+              //  other_players.positions.insert(username.clone(), position);
+                
+                // Vérifier si le joueur existe déjà dans la scène
+               /*  let player_exists = player_entities.iter()
+                    .any(|(_, _, player)| player.username == username);
+                
+                if !player_exists {
+                    // Créer une nouvelle entité pour ce joueur
+                   // spawn_other_player(&mut commands, &asset_server, &username, position);
+                } else {
+                    // Mettre à jour la position de l'entité existante
+                    for (_, mut transform, player) in player_entities.iter_mut() {
+                        if player.username == username {
+                            transform.translation = position;
+                        }
+                    }
+                } */
+            }
+       
+        
+    }
+}
+
 pub fn setup_maze(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,

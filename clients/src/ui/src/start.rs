@@ -2,6 +2,7 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use tokio::net::UdpSocket;
 use crate::window::launch_game;
+use tokio::sync::mpsc;
 
 
 
@@ -23,27 +24,45 @@ pub async fn run() {
             .await
             .expect("Failed to bind socket"),
     );
+
+
+     // Envoi du message CONNECT au serveur
+     let connect_message = format!("CONNECT {}", username);
+     if let Err(e) = socket.send_to(connect_message.as_bytes(), &server_addr).await {
+         eprintln!("Erreur lors de l'envoi du message CONNECT: {}", e);
+     }
+ 
     println!("Connected to server at {}", &server_addr);
 
-    let socket_clone = Arc::clone(&socket);
-    let _server_addr_clone = server_addr.clone();
-
-    // Tâche pour la réception des messages
-    tokio::spawn(async move {
-        let mut buffer = [0; 1024];
-        loop {
-            match socket_clone.recv_from(&mut buffer).await {
-                Ok((size, _)) => {
-                    let message = String::from_utf8_lossy(&buffer[..size]);
-                    if message.starts_with("POSITION") {
-                        println!("Position update received: {}", message);
+      // Créer un canal pour signaler à la tâche tokio de s'arrêter
+      let (tx, mut rx) = mpsc::channel(1);
+      let socket_clone = Arc::clone(&socket);
+ // Tâche tokio pour recevoir les messages initiaux (avant le lancement du jeu)
+ let _handle = tokio::spawn(async move {
+    let mut buffer = [0; 1024];
+    loop {
+        tokio::select! {
+            // Vérifier si on doit s'arrêter
+            _ = rx.recv() => {
+                println!("Arrêt de la réception tokio et passage à Bevy");
+                break;
+            },
+            // Recevoir des messages
+            result = socket_clone.recv_from(&mut buffer) => {
+                match result {
+                    Ok((size, _)) => {
+                        let message = String::from_utf8_lossy(&buffer[..size]);
+                        println!("Message reçu (avant lancement du jeu): {}", message);
                     }
+                    Err(e) => eprintln!("Erreur réception données: {}", e),
                 }
-                Err(e) => eprintln!("Error receiving data: {}", e),
             }
         }
-    });
+    }
+});
 
+// Signal d'arrêt à la tâche tokio
+tx.send(()).await.ok();
     // Lancer le jeu avec le socket et l'adresse du serveur
     launch_game(socket, server_addr, username);
 }

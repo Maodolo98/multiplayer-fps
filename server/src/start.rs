@@ -124,13 +124,16 @@ async fn broadcast_message_to_all(
     sender_addr: &std::net::SocketAddr,
 ) -> Result<(), String> {
     println!("Broadcasting message: '{}' to all clients except {}", message, sender_addr);
-    for (username, client_addr) in clients {
-        if client_addr != sender_addr {
-            println!("Sending message to {}: {}", username, client_addr);
-            socket
-                .send_to(message.as_bytes(), client_addr)
-                .await
-                .map_err(|e| e.to_string())?;
+    if clients.len()>1{
+
+        for (username, client_addr) in clients {
+            if client_addr != sender_addr {
+                println!("Sending message to {}: {}", username, client_addr);
+                socket
+                    .send_to(message.as_bytes(), client_addr)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
         }
     }
     Ok(())

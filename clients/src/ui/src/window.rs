@@ -3,7 +3,7 @@ use bevy::app::AppExit;
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use std::sync::Arc;
 use tokio::net::UdpSocket;
-use crate::maps::{player_movement, setup_maze, NetworkResource, send_player_position};
+use crate::maps::{player_movement, receive_player_positions, send_player_position, setup_maze, NetworkResource};
 use crate::minimap::{setup_minimap, update_minimap, draw_minimap_walls};
 use crate::fps_display::{setup_fps_text, update_fps_text};
 use crate::maps::toggle_cursor_lock;
@@ -55,6 +55,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 update_minimap,
                 update_fps_text,
                 send_player_position,
+                receive_player_positions,
             )
                 .run_if(in_state(GameState::Game)),
         )
