@@ -29,7 +29,9 @@ pub struct NetworkResource {
     pub socket: Arc<UdpSocket>,
     pub server_addr: SocketAddr,
     pub username: String,
+    // pub position: Vec3,
 }
+
 
 pub fn send_player_position(
     player_query: Query<(&Transform, &Player)>,

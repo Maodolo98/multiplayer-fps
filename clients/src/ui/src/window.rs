@@ -7,7 +7,7 @@ use crate::maps::{player_movement, setup_maze, NetworkResource, send_player_posi
 use crate::minimap::{setup_minimap, update_minimap, draw_minimap_walls};
 use crate::fps_display::{setup_fps_text, update_fps_text};
 use crate::maps::toggle_cursor_lock;
-use std::{net::*, usize};
+use std::net::*;
 
    
 

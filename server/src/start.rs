@@ -46,6 +46,7 @@ async fn process_message(
     match message {
         msg if msg.starts_with("CONNECT") => handle_connect(socket, clients, msg, addr).await?,
         msg if msg.starts_with("MSG") => handle_message(socket, clients, msg).await?,
+        msg if msg.starts_with("POSITION") => handle_position(socket, clients, msg, addr).await?,
         _ => {
             let error_message = "Error: Unknown message type";
             socket
@@ -54,6 +55,18 @@ async fn process_message(
                 .map_err(|e| e.to_string())?;
         }
     }
+    Ok(())
+}
+
+async fn handle_position(
+    socket: &Arc<UdpSocket>,
+    clients: &Clients,
+    message: &str,
+    addr: std::net::SocketAddr,
+) -> Result<(), String> {
+    println!("Handling position message: '{}' from {}", message, addr);
+    let clients_guard = clients.read().await;
+    broadcast_message_to_all(socket, &clients_guard, message, &addr).await?;
     Ok(())
 }
 
@@ -94,15 +107,13 @@ async fn handle_message(
     if let Some((username, msg)) = message.strip_prefix("MSG ").and_then(|m| m.split_once(": ")) {
         let clients_guard = clients.read().await;
 
-        if clients_guard.contains_key(username) {
+        if let Some(addr) = clients_guard.get(username) {
             let broadcast_message = format!("{}: {}", username, msg);
-            broadcast_message_to_all(socket, &clients_guard, &broadcast_message, username).await?;
+            broadcast_message_to_all(socket, &clients_guard, &broadcast_message, addr).await?;
         } else {
             return Err(format!("Error: '{}' is not connected", username));
         }
     }
-
-    
     Ok(())
 }
 
@@ -110,10 +121,12 @@ async fn broadcast_message_to_all(
     socket: &Arc<UdpSocket>,
     clients: &HashMap<String, std::net::SocketAddr>,
     message: &str,
-    sender: &str,
+    sender_addr: &std::net::SocketAddr,
 ) -> Result<(), String> {
+    println!("Broadcasting message: '{}' to all clients except {}", message, sender_addr);
     for (username, client_addr) in clients {
-        if username != sender {
+        if client_addr != sender_addr {
+            println!("Sending message to {}: {}", username, client_addr);
             socket
                 .send_to(message.as_bytes(), client_addr)
                 .await
