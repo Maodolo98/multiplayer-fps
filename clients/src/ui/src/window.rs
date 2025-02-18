@@ -1,15 +1,12 @@
-use bevy::prelude::*;
+use crate::fps_display::*;
+use crate::maps::*;
+use crate::minimap::*;
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
+use bevy::prelude::*;
+use std::net::*;
 use std::sync::Arc;
 use tokio::net::UdpSocket;
-use crate::maps::{player_movement, receive_player_positions, send_player_position, setup_maze, NetworkResource};
-use crate::minimap::{setup_minimap, update_minimap, draw_minimap_walls};
-use crate::fps_display::{setup_fps_text, update_fps_text};
-use crate::maps::toggle_cursor_lock;
-use std::net::*;
-
-   
 
 #[derive(Component)]
 struct PlayButton;
@@ -30,16 +27,20 @@ enum GameState {
 pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String) {
     let server_addr: SocketAddr = server_addr.parse().expect("Invalid server address");
     App::new()
-    .add_state::<GameState>()
-    .add_plugins(DefaultPlugins)
-    .add_plugin(FrameTimeDiagnosticsPlugin)
-    .insert_resource(NetworkResource {
-        socket,
-        server_addr,
-        username,
-    })
-        .add_systems(Startup, setup,
-        
+        .add_state::<GameState>()
+        .add_plugins(DefaultPlugins)
+        .add_plugins(FrameTimeDiagnosticsPlugin)
+        .insert_resource(NetworkResource {
+            socket,
+            server_addr,
+            username,
+        })
+        .add_systems(
+            Startup,
+            (
+                setup_assets,
+                setup, // Ajout du système de configuration des joueurs
+            ),
         )
         .add_systems(
             Update,
@@ -53,6 +54,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
             Update,
             (
                 player_movement,
+                update_player_model,
                 toggle_cursor_lock,
                 update_minimap,
                 update_fps_text,
@@ -64,6 +66,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
         .add_systems(Update, draw_minimap_walls.run_if(in_state(GameState::Game)))
         .run();
 }
+
 fn cleanup_menu(
     mut commands: Commands,
     menu_query: Query<Entity, Or<(With<MenuCamera>, With<Button>, With<Node>)>>,
