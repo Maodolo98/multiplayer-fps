@@ -80,40 +80,23 @@ pub fn receive_player_positions(
           
                 
                 // Extraire les coordonnées x, y, z
+                let username =parts[2]; // Extrait du message
                 let x = parts[3].trim_start_matches("x=").parse::<f32>().unwrap_or(0.0);
                 let y = parts[4].trim_start_matches("y=").parse::<f32>().unwrap_or(0.0);
                 let z = parts[5].trim_start_matches("z=").parse::<f32>().unwrap_or(0.0);
                 
 
-                println!("x{} y{} z{}", x,y,z);
+                println!("    {} rrrrrrrrrrrrrrrrx{} y{} z{}",username, x,y,z);
 
 
 
-                let username = "..."; // Extrait du message
                 let position = Vec3::new(x, y, z);
                 
-                // Vérifier si le joueur existe déjà - SANS modifier les entités ici
+               //********* CREARTION ENNEMY ***************** */
+
                
-               // let position = Vec3::new(x, y, z);
-                
-                // Mettre à jour la position dans notre HashMap
-              //  other_players.positions.insert(username.clone(), position);
-                
-                // Vérifier si le joueur existe déjà dans la scène
-               /*  let player_exists = player_entities.iter()
-                    .any(|(_, _, player)| player.username == username);
-                
-                if !player_exists {
-                    // Créer une nouvelle entité pour ce joueur
-                   // spawn_other_player(&mut commands, &asset_server, &username, position);
-                } else {
-                    // Mettre à jour la position de l'entité existante
-                    for (_, mut transform, player) in player_entities.iter_mut() {
-                        if player.username == username {
-                            transform.translation = position;
-                        }
-                    }
-                } */
+
+               //********* ---------------- ***************** */
             }
        
         

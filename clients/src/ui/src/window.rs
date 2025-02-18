@@ -208,6 +208,7 @@ fn handle_play_button(
     >,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
+    print!("nnnnn {:?}", next_state);
     for (interaction, mut background_color) in &mut interaction_query {
         match *interaction {
             Interaction::Pressed => {
