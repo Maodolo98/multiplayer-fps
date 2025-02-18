@@ -38,7 +38,9 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
         server_addr,
         username,
     })
-        .add_systems(Startup, setup)
+        .add_systems(Startup, setup,
+        
+        )
         .add_systems(
             Update,
             (handle_play_button, handle_quit_button).run_if(in_state(GameState::Menu)),

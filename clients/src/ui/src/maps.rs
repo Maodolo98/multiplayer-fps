@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 use bevy::input::mouse::MouseMotion;
+use bevy::ui::debug::print_ui_layout_tree;
 use rand::seq::SliceRandom;
 use rand::thread_rng;
 use std::sync::Arc;
@@ -75,13 +76,13 @@ pub fn receive_player_positions(
             // Analyser le message de position
             // Format attendu: "POSITION username x= 123.4 y=56.7 z=89.0"
             let parts: Vec<&str> = message.split_whitespace().collect();
-            
+                println!("hvjk {:?}", parts);
           
                 
                 // Extraire les coordonnées x, y, z
                 let x = parts[3].trim_start_matches("x=").parse::<f32>().unwrap_or(0.0);
-                let y = parts[5].trim_start_matches("y=").parse::<f32>().unwrap_or(0.0);
-                let z = parts[7].trim_start_matches("z=").parse::<f32>().unwrap_or(0.0);
+                let y = parts[4].trim_start_matches("y=").parse::<f32>().unwrap_or(0.0);
+                let z = parts[5].trim_start_matches("z=").parse::<f32>().unwrap_or(0.0);
                 
 
                 println!("x{} y{} z{}", x,y,z);
