@@ -1,3 +1,4 @@
+// multiplayer_fps/clients/src/ui/src/window.rs
 use crate::fps_display::*;
 use crate::maps::*;
 use crate::minimap::*;
@@ -35,16 +36,12 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
             server_addr,
             username,
         })
-        .add_systems(
-            Startup,
-            (
-                setup_assets,
-                setup, // Ajout du système de configuration des joueurs
-            ),
-        )
+        .insert_resource(OtherPlayers::default())  // Ajout de la ressource OtherPlayers
+        .add_systems(Startup, (setup_assets, setup))
         .add_systems(
             Update,
-            (handle_play_button, handle_quit_button).run_if(in_state(GameState::Menu)),
+            (handle_play_button, handle_quit_button)
+                .run_if(in_state(GameState::Menu)),
         )
         .add_systems(
             OnEnter(GameState::Game),
@@ -59,11 +56,14 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 update_minimap,
                 update_fps_text,
                 send_player_position,
-                receive_player_positions,
+                receive_player_positions,  
             )
                 .run_if(in_state(GameState::Game)),
         )
-        .add_systems(Update, draw_minimap_walls.run_if(in_state(GameState::Game)))
+        .add_systems(
+            Update, 
+            draw_minimap_walls.run_if(in_state(GameState::Game))
+        )
         .run();
 }
 
@@ -211,7 +211,7 @@ fn handle_play_button(
     >,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    print!("nnnnn {:?}", next_state);
+    // print!("nnnnn {:?}", next_state);
     for (interaction, mut background_color) in &mut interaction_query {
         match *interaction {
             Interaction::Pressed => {

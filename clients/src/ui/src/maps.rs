@@ -1,4 +1,4 @@
-//maps.rs
+// multiplayer_fps/clients/src/ui/src/maps.rs
 use std::{net::SocketAddr, sync::Arc};
 use bevy::{input::mouse::MouseMotion, prelude::*};
 use tokio::net::UdpSocket;
@@ -39,68 +39,96 @@ pub fn send_player_position(
 ) {
     for (transform, _) in player_query.iter() {
         let position_message = format!(
-            "POSITION {} x= {}  y={} z={}",
+            "POSITION {} x={:.2} y={:.2} z={:.2}",
             network.username,
             transform.translation.x,
             transform.translation.y,
             transform.translation.z
         );
 
+       // println!("Envoi position: {}", position_message); // Debug log
+
         if let Err(e) = network.socket.try_send_to(
             position_message.as_bytes(),
-            network.server_addr, // Ajout de l'adresse de destination
+            network.server_addr,
         ) {
             eprintln!("Erreur envoi position: {}", e);
         }
     }
 }
+use std::collections::HashMap;
 
+#[derive(Resource, Default)]
+pub struct OtherPlayers {
+    players: HashMap<String, Entity>,
+}
+
+#[derive(Component)]
+pub struct OtherPlayer {
+    username: String,
+}
 // Fonction pour recevoir et traiter les positions des joueurs
 pub fn receive_player_positions(
-    //mut commands: Commands,
+    mut commands: Commands,
     network: Res<NetworkResource>,
-    //mut other_players: ResMut<OtherPlayers>,
-    /*  mut player_entities: Query<(Entity, &mut Transform, &Player)>,
-    asset_server: Res<AssetServer>, */
+    mut other_players: ResMut<OtherPlayers>,
+    mut player_entities: Query<(&mut Transform, &OtherPlayer)>,
+    player_assets: Res<PlayerAssets>,
 ) {
     let mut buffer = [0; 1024];
 
-    // Vérifier si des données sont disponibles sur le socket
     if let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
         let message = String::from_utf8_lossy(&buffer[..size]).to_string();
+        println!("Message reçu: {}", message); // Debug log
 
-        // Traiter uniquement les messages de position
         if message.starts_with("POSITION") {
-            // Analyser le message de position
-            // Format attendu: "POSITION username x= 123.4 y=56.7 z=89.0"
             let parts: Vec<&str> = message.split_whitespace().collect();
-            println!("hvjk {:?}", parts);
+            println!("Parts: {:?}", parts); // Debug log
 
-            // Extraire les coordonnées x, y, z
-            let username = parts[2]; // Extrait du message
-            let x = parts[3]
-                .trim_start_matches("x=")
-                .parse::<f32>()
-                .unwrap_or(0.0);
-            let y = parts[4]
-                .trim_start_matches("y=")
-                .parse::<f32>()
-                .unwrap_or(0.0);
-            let z = parts[5]
-                .trim_start_matches("z=")
-                .parse::<f32>()
-                .unwrap_or(0.0);
+            if parts.len() >= 5 {
+                let username = parts[1].to_string();
+                
+                // Ne pas traiter notre propre position
+                if username == network.username {
+                    println!("Message ignoré (propre position)"); // Debug log
+                    return;
+                }
 
-            println!("    {} rrrrrrrrrrrrrrrrx{} y{} z{}", username, x, y, z);
+                let x = parts[2].trim_start_matches("x=").parse::<f32>().unwrap_or(0.0);
+                let y = parts[3].trim_start_matches("y=").parse::<f32>().unwrap_or(0.0);
+                let z = parts[4].trim_start_matches("z=").parse::<f32>().unwrap_or(0.0);
+                let position = Vec3::new(x, y, z);
+                
+                println!("Position reçue pour {}: {:?}", username, position); // Debug log
 
-            let position = Vec3::new(x, y, z);
-
-            //********* CREARTION ENNEMY ***************** */
-
-            //********* ---------------- ***************** */
+                if let Some(&entity) = other_players.players.get(&username) {
+                    // Mettre à jour la position du joueur existant
+                    if let Ok((mut transform, _)) = player_entities.get_mut(entity) {
+                        transform.translation = position;
+                        println!("Position mise à jour pour {}", username); // Debug log
+                    }
+                } else {
+                    println!("Création d'un nouveau joueur: {}", username); // Debug log
+                    // Créer un nouveau joueur
+                    let entity = commands
+                        .spawn((
+                            SceneBundle {
+                                scene: player_assets.scene_handle.clone(),
+                                transform: Transform::from_translation(position)
+                                    .with_scale(Vec3::splat(0.06)),
+                                ..default()
+                            },
+                            OtherPlayer { username: username.clone() },
+                        ))
+                        .id();
+                    
+                    other_players.players.insert(username, entity);
+                }
+            }
         }
     }
 }
+
 
 pub fn setup_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
     let scene_handle: Handle<Scene> = asset_server.load("Soldier.glb#Scene0");
@@ -333,3 +361,17 @@ pub fn toggle_cursor_lock(keyboard_input: Res<Input<KeyCode>>, mut windows: Quer
         window.cursor.visible = !window.cursor.visible;
     }
 }
+// Système pour vérifier périodiquement l'état des autres joueurs
+/* pub fn debug_other_players(
+    other_players: Res<OtherPlayers>,
+    player_entities: Query<(&Transform, &OtherPlayer)>,
+) {
+    println!("État des autres joueurs: {:?}", other_players.players);
+    for (transform, other_player) in player_entities.iter() {
+        println!(
+            "Joueur {} à la position {:?}", 
+            other_player.username, 
+            transform.translation
+        );
+    }
+} */
