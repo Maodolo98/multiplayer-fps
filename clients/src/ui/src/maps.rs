@@ -103,6 +103,8 @@ pub fn receive_player_positions(
     }
 }
 
+
+
 pub fn setup_maze(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
