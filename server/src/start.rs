@@ -1,3 +1,5 @@
+// multiplayer_fps/server/src/start.rs
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::net::UdpSocket;
@@ -47,6 +49,7 @@ async fn process_message(
         msg if msg.starts_with("CONNECT") => handle_connect(socket, clients, msg, addr).await?,
         msg if msg.starts_with("MSG") => handle_message(socket, clients, msg).await?,
         msg if msg.starts_with("POSITION") => handle_position(socket, clients, msg, addr).await?,
+        msg if msg.starts_with("DISCONNECT") => handle_disconnect(socket, clients, msg).await?,
         _ => {
             let error_message = "Error: Unknown message type";
             socket
@@ -131,6 +134,33 @@ async fn broadcast_message_to_all(
                 println!("Sending message to {}: {}", username, client_addr);
                 socket
                     .send_to(message.as_bytes(), client_addr)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+// Dans process_message, ajoutez:
+
+
+// Puis implémentez cette fonction:
+async fn handle_disconnect(
+    socket: &Arc<UdpSocket>,
+    clients: &Clients,
+    message: &str,
+) -> Result<(), String> {
+    if let Some(username) = message.split_whitespace().nth(1) {
+        let mut clients_guard = clients.write().await;
+        
+        if clients_guard.remove(username).is_some() {
+            println!("Client disconnected: {}", username);
+            
+            // Informer les autres clients
+            let disconnect_message = format!("DISCONNECT {}", username);
+            for (_, client_addr) in clients_guard.iter() {
+                socket
+                    .send_to(disconnect_message.as_bytes(), client_addr)
                     .await
                     .map_err(|e| e.to_string())?;
             }

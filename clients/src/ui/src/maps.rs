@@ -1,11 +1,13 @@
-use bevy::{input::mouse::MouseMotion, pbr::NotShadowCaster, prelude::*};
+// multiplayer_fps/clients/src/ui/maps.rs
+
+use bevy::{ecs::entity, input::mouse::MouseMotion, pbr::NotShadowCaster, prelude::*};
 use std::{net::SocketAddr, sync::Arc};
 use tokio::net::UdpSocket;
 
-#[derive(Component, Clone)]
+/* #[derive(Component, Clone)]
 pub struct MazeCell {
     walls: [bool; 4], // [haut, droite, bas, gauche]
-}
+} */
 
 #[derive(Component)]
 pub struct Player;
@@ -43,25 +45,37 @@ pub struct PlayerAssets {
 #[derive(Component)]
 pub struct PlayerModel;
 
+#[derive(Resource)]
+pub struct NetworkUpdateTimer(pub Timer);
+
 pub fn send_player_position(
     player_query: Query<(&Transform, &Player)>,
     network: Res<NetworkResource>,
+    time: Res<Time>,
+    mut timer: ResMut<NetworkUpdateTimer>,
 ) {
+    if !timer.0.tick(time.delta()).just_finished() {
+        return;
+    }
     for (transform, _) in player_query.iter() {
         let position_message = format!(
-            "POSITION {} x={:.2} y={:.2} z={:.2}",
+            "POSITION {} x={:.2} y={:.2} z={:.2} ry={:.2}",
             network.username,
             transform.translation.x,
             transform.translation.y,
-            transform.translation.z
+            transform.translation.z,
+            transform.rotation.to_euler(EulerRot::YXZ).0 // Add rotation Y
         );
-
+                // In send_player_position
+    println!("Sending: {}", position_message);
+        
         if let Err(e) = network
-            .socket
-            .try_send_to(position_message.as_bytes(), network.server_addr)
+        .socket
+        .try_send_to(position_message.as_bytes(), network.server_addr)
         {
             eprintln!("Erreur envoi position: {}", e);
         }
+
     }
 }
 
@@ -83,69 +97,84 @@ pub fn receive_player_positions(
     mut other_players: ResMut<OtherPlayers>,
     mut player_entities: Query<(&mut Transform, &OtherPlayer)>,
     player_assets: Res<PlayerAssets>,
+    mut spawn_positions: ResMut<SpawnPositions>,
 ) {
     let mut buffer = [0; 1024];
 
     if let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
         let message = String::from_utf8_lossy(&buffer[..size]).to_string();
-        println!("Message reçu: {}", message);
 
         if message.starts_with("POSITION") {
             let parts: Vec<&str> = message.split_whitespace().collect();
-            println!("Parts: {:?}", parts);
 
-            if parts.len() >= 5 {
+            if parts.len() >= 6 { // Now expecting at least 6 parts including rotation
                 let username = parts[1].to_string();
 
                 if username == network.username {
-                    println!("Message ignoré (propre position)");
                     return;
                 }
 
-                let x = parts[2]
-                    .trim_start_matches("x=")
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
-                let y = parts[3]
-                    .trim_start_matches("y=")
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
-                let z = parts[4]
-                    .trim_start_matches("z=")
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
-                let position = Vec3::new(x, 0.0, z); // Position Y fixée à 0
+                // Nouveau joueur
+                if !other_players.players.contains_key(&username) {
+                    // Obtenir une position libre pour ce joueur
+                    if let Some((spawn_x, spawn_z)) = spawn_positions.get_free_position(&username) {
+                        println!(
+                            "Spawning new player {} at position ({}, {})",
+                            username, spawn_x, spawn_z
+                        );
 
-                println!("Position reçue pour {}: {:?}", username, position);
+                        let entity = commands
+                            .spawn((
+                                SceneBundle {
+                                    scene: player_assets.scene_handle.clone(),
+                                    transform: Transform::from_translation(Vec3::new(
+                                        spawn_x, 1.0, spawn_z,
+                                    ))
+                                    .with_scale(Vec3::splat(0.06)),
+                                    ..default()
+                                },
+                                OtherPlayer {
+                                    username: username.clone(),
+                                },
+                            ))
+                            .id();
 
-                if let Some(&entity) = other_players.players.get(&username) {
-                    if let Ok((mut transform, _)) = player_entities.get_mut(entity) {
-                        transform.translation = position;
-                        println!("Position mise à jour pour {}", username);
+                        other_players.players.insert(username, entity);
+                    } else {
+                        println!("No free spawn positions available for player {}", username);
+                        // Vous pourriez implémenter une file d'attente ou une solution alternative ici
                     }
                 } else {
-                    println!("Création d'un nouveau joueur: {}", username);
-                    let entity = commands
-                        .spawn((
-                            SceneBundle {
-                                scene: player_assets.scene_handle.clone(),
-                                transform: Transform::from_translation(position)
-                                    .with_scale(Vec3::splat(0.06)),
-                                ..default()
-                            },
-                            OtherPlayer {
-                                username: username.clone(),
-                            },
-                        ))
-                        .id();
+                    // Mise à jour normale de la position pour les joueurs existants
+                    let x = parts[2].trim_start_matches("x=").parse::<f32>().unwrap_or(0.0);
+                    let y = parts[3].trim_start_matches("y=").parse::<f32>().unwrap_or(0.0);
+                    let z = parts[4].trim_start_matches("z=").parse::<f32>().unwrap_or(0.0);
+                    let ry = parts[5].trim_start_matches("ry=").parse::<f32>().unwrap_or(0.0);
+                    let position = Vec3::new(x, y, z);
 
-                    other_players.players.insert(username, entity);
+                    if let Some(&entity) = other_players.players.get(&username) {
+                        if let Ok((mut transform, _)) = player_entities.get_mut(entity) {
+                            transform.translation = position;
+                            transform.rotation = Quat::from_rotation_y(ry);
+                        }
+                    }
                 }
             }
+        } else if message.starts_with("DISCONNECT") {
+            // Gérer la déconnexion des joueurs
+            if let Some(username) = message.split_whitespace().nth(1) {
+                if let Some(&entity) = other_players.players.get(username) {
+                    commands.entity(entity).despawn_recursive();
+                    other_players.players.remove(username);
+                    spawn_positions.release_position(username);
+                    println!("Player {} disconnected, freed spawn position", username);
+                }
+            }
+            // In receive_player_positions
+println!("Received: {}", message);
         }
     }
 }
-
 // Système de tir
 pub fn shooting_system(
     mut commands: Commands,
@@ -254,6 +283,7 @@ pub fn setup_maze(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     player_assets: Res<PlayerAssets>,
+    network: Res<NetworkResource>,
 ) {
     const CELL_SIZE: f32 = 5.0;
     const WALL_HEIGHT: f32 = 5.0;
@@ -291,8 +321,24 @@ pub fn setup_maze(
     });
 
     let maze_data = crate::maze::labyrinth();
+    let spawn_positions_vec = get_spawn_positions(&maze_data, CELL_SIZE);
     let grid_width = maze_data[0].len();
     let grid_height = maze_data.len();
+
+    // Créer et insérer la ressource SpawnPositions
+    let mut spawn_positions = SpawnPositions::new(spawn_positions_vec.clone());
+
+    // Réserver une position pour le joueur local
+    let spawn_pos = spawn_positions
+        .get_free_position(&network.username)
+        .unwrap_or_else(|| {
+            println!("Warning: No free spawn positions, using default");
+            (0.0, 0.0)
+        });
+
+    // Insérer la ressource SpawnPositions
+    commands.insert_resource(spawn_positions);
+    commands.insert_resource(OtherPlayers::default());
 
     let floor_size = CELL_SIZE * grid_width as f32;
     commands.spawn(PbrBundle {
@@ -307,32 +353,24 @@ pub fn setup_maze(
         ..default()
     });
 
-    'outer: for (y, row) in maze_data.iter().enumerate() {
-        for (x, &cell) in row.iter().enumerate() {
-            if cell == 2 {
-                let spawn_x = (x as f32 - grid_width as f32 / 2.0) * CELL_SIZE;
-                let spawn_z = (y as f32 - grid_height as f32 / 2.0) * CELL_SIZE;
-                commands.spawn((
-                    Camera3dBundle {
-                        transform: Transform::from_xyz(0.04, 1.5, 0.25),
-                        ..default()
-                    },
-                    Player,
-                ));
-                let forward_offset = 400.0;
-                commands.spawn((
-                    SceneBundle {
-                        scene: player_assets.scene_handle.clone(),
-                        transform: Transform::from_xyz(spawn_x, 1.0, spawn_z - forward_offset)
-                            .with_scale(Vec3::splat(0.06)),
-                        ..default()
-                    },
-                    PlayerModel,
-                ));
-                break 'outer;
-            }
-        }
-    }
+    let (spawn_x, spawn_z) = spawn_pos;
+
+    commands.spawn((
+        Camera3dBundle {
+            transform: Transform::from_xyz(spawn_x, 1.5, spawn_z),
+            ..default()
+        },
+        Player,
+    ));
+
+    commands.spawn((
+        SceneBundle {
+            scene: player_assets.scene_handle.clone(),
+            transform: Transform::from_xyz(spawn_x, 1.0, spawn_z).with_scale(Vec3::splat(0.06)),
+            ..default()
+        },
+        PlayerModel,
+    ));
 
     let mut wall_count = 0;
 
@@ -384,6 +422,63 @@ pub fn update_player_model(
             model_transform.scale = current_scale;
         }
     }
+}
+
+#[derive(Resource)]
+pub struct SpawnPositions {
+    positions: Vec<(f32, f32)>,
+    occupied: HashMap<usize, String>, // Index -> Username
+}
+
+impl SpawnPositions {
+    pub fn new(positions: Vec<(f32, f32)>) -> Self {
+        Self {
+            positions,
+            occupied: HashMap::new(),
+        }
+    }
+
+    pub fn get_free_position(&mut self, username: &str) -> Option<(f32, f32)> {
+        // Trouver une position libre par son index
+        for (index, pos) in self.positions.iter().enumerate() {
+            if !self.occupied.contains_key(&index) {
+                // Marquer cette position comme occupée
+                self.occupied.insert(index, username.to_string());
+                return Some(*pos);
+            }
+        }
+        None // Aucune position libre
+    }
+
+    pub fn release_position(&mut self, username: &str) {
+        // Trouver et libérer la position occupée par ce joueur
+        let indices_to_free: Vec<usize> = self
+            .occupied
+            .iter()
+            .filter_map(|(index, user)| if user == username { Some(*index) } else { None })
+            .collect();
+
+        for index in indices_to_free {
+            self.occupied.remove(&index);
+        }
+    }
+}
+
+pub fn get_spawn_positions(maze_data: &Vec<Vec<u8>>, cell_size: f32) -> Vec<(f32, f32)> {
+    let grid_width = maze_data[0].len();
+    let grid_height = maze_data.len();
+    let mut spawn_positions = Vec::new();
+
+    for (y, row) in maze_data.iter().enumerate() {
+        for (x, &cell) in row.iter().enumerate() {
+            if cell == 2 {
+                let spawn_x = (x as f32 - grid_width as f32 / 2.0) * cell_size;
+                let spawn_z = (y as f32 - grid_height as f32 / 2.0) * cell_size;
+                spawn_positions.push((spawn_x, spawn_z));
+            }
+        }
+    }
+    spawn_positions
 }
 
 pub fn player_movement(

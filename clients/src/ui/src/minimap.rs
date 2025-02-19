@@ -1,4 +1,4 @@
-//minimap.rs
+// multiplayer_fps/clients/src/ui/minimap.rs
 use bevy::prelude::*;
 use crate::maps::{Player, Wall};
 
