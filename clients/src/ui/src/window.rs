@@ -36,12 +36,11 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
             server_addr,
             username,
         })
-        .insert_resource(OtherPlayers::default())  // Ajout de la ressource OtherPlayers
+        .insert_resource(OtherPlayers::default()) // Ajout de la ressource OtherPlayers
         .add_systems(Startup, (setup_assets, setup))
         .add_systems(
             Update,
-            (handle_play_button, handle_quit_button)
-                .run_if(in_state(GameState::Menu)),
+            (handle_play_button, handle_quit_button).run_if(in_state(GameState::Menu)),
         )
         .add_systems(
             OnEnter(GameState::Game),
@@ -56,14 +55,14 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 update_minimap,
                 update_fps_text,
                 send_player_position,
-                receive_player_positions,  
+                receive_player_positions,
+                shooting_system,     // Nouveau système
+                update_bullets,      // Nouveau système
+                update_muzzle_flash, // Nouveau système
             )
                 .run_if(in_state(GameState::Game)),
         )
-        .add_systems(
-            Update, 
-            draw_minimap_walls.run_if(in_state(GameState::Game))
-        )
+        .add_systems(Update, draw_minimap_walls.run_if(in_state(GameState::Game)))
         .run();
 }
 

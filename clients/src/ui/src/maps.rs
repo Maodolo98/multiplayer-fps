@@ -1,6 +1,5 @@
-// multiplayer_fps/clients/src/ui/src/maps.rs
+use bevy::{input::mouse::MouseMotion, pbr::NotShadowCaster, prelude::*};
 use std::{net::SocketAddr, sync::Arc};
-use bevy::{input::mouse::MouseMotion, prelude::*};
 use tokio::net::UdpSocket;
 
 #[derive(Component, Clone)]
@@ -17,12 +16,23 @@ pub struct Wall {
     pub size: Vec3,
 }
 
+// Nouveaux composants pour le système de tir
+#[derive(Component)]
+pub struct Bullet {
+    speed: f32,
+    lifetime: Timer,
+}
+
+#[derive(Component)]
+pub struct MuzzleFlash {
+    lifetime: Timer,
+}
+
 #[derive(Resource)]
 pub struct NetworkResource {
     pub socket: Arc<UdpSocket>,
     pub server_addr: SocketAddr,
     pub username: String,
-    // pub position: Vec3,
 }
 
 #[derive(Resource)]
@@ -46,16 +56,15 @@ pub fn send_player_position(
             transform.translation.z
         );
 
-       // println!("Envoi position: {}", position_message); // Debug log
-
-        if let Err(e) = network.socket.try_send_to(
-            position_message.as_bytes(),
-            network.server_addr,
-        ) {
+        if let Err(e) = network
+            .socket
+            .try_send_to(position_message.as_bytes(), network.server_addr)
+        {
             eprintln!("Erreur envoi position: {}", e);
         }
     }
 }
+
 use std::collections::HashMap;
 
 #[derive(Resource, Default)]
@@ -67,7 +76,7 @@ pub struct OtherPlayers {
 pub struct OtherPlayer {
     username: String,
 }
-// Fonction pour recevoir et traiter les positions des joueurs
+
 pub fn receive_player_positions(
     mut commands: Commands,
     network: Res<NetworkResource>,
@@ -79,37 +88,43 @@ pub fn receive_player_positions(
 
     if let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
         let message = String::from_utf8_lossy(&buffer[..size]).to_string();
-        println!("Message reçu: {}", message); // Debug log
+        println!("Message reçu: {}", message);
 
         if message.starts_with("POSITION") {
             let parts: Vec<&str> = message.split_whitespace().collect();
-            println!("Parts: {:?}", parts); // Debug log
+            println!("Parts: {:?}", parts);
 
             if parts.len() >= 5 {
                 let username = parts[1].to_string();
-                
-                // Ne pas traiter notre propre position
+
                 if username == network.username {
-                    println!("Message ignoré (propre position)"); // Debug log
+                    println!("Message ignoré (propre position)");
                     return;
                 }
 
-                let x = parts[2].trim_start_matches("x=").parse::<f32>().unwrap_or(0.0);
-                let y = parts[3].trim_start_matches("y=").parse::<f32>().unwrap_or(0.0);
-                let z = parts[4].trim_start_matches("z=").parse::<f32>().unwrap_or(0.0);
-                let position = Vec3::new(x, y, z);
-                
-                println!("Position reçue pour {}: {:?}", username, position); // Debug log
+                let x = parts[2]
+                    .trim_start_matches("x=")
+                    .parse::<f32>()
+                    .unwrap_or(0.0);
+                let y = parts[3]
+                    .trim_start_matches("y=")
+                    .parse::<f32>()
+                    .unwrap_or(0.0);
+                let z = parts[4]
+                    .trim_start_matches("z=")
+                    .parse::<f32>()
+                    .unwrap_or(0.0);
+                let position = Vec3::new(x, 0.0, z); // Position Y fixée à 0
+
+                println!("Position reçue pour {}: {:?}", username, position);
 
                 if let Some(&entity) = other_players.players.get(&username) {
-                    // Mettre à jour la position du joueur existant
                     if let Ok((mut transform, _)) = player_entities.get_mut(entity) {
                         transform.translation = position;
-                        println!("Position mise à jour pour {}", username); // Debug log
+                        println!("Position mise à jour pour {}", username);
                     }
                 } else {
-                    println!("Création d'un nouveau joueur: {}", username); // Debug log
-                    // Créer un nouveau joueur
+                    println!("Création d'un nouveau joueur: {}", username);
                     let entity = commands
                         .spawn((
                             SceneBundle {
@@ -118,10 +133,12 @@ pub fn receive_player_positions(
                                     .with_scale(Vec3::splat(0.06)),
                                 ..default()
                             },
-                            OtherPlayer { username: username.clone() },
+                            OtherPlayer {
+                                username: username.clone(),
+                            },
                         ))
                         .id();
-                    
+
                     other_players.players.insert(username, entity);
                 }
             }
@@ -129,6 +146,103 @@ pub fn receive_player_positions(
     }
 }
 
+// Système de tir
+pub fn shooting_system(
+    mut commands: Commands,
+    keyboard: Res<Input<KeyCode>>,
+    player_query: Query<&Transform, With<Player>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    _time: Res<Time>,
+) {
+    if keyboard.just_pressed(KeyCode::Space) {
+        if let Ok(player_transform) = player_query.get_single() {
+            let bullet_direction = player_transform.forward();
+            let spawn_position = player_transform.translation + (bullet_direction * 1.0);
+
+            // Spawn du projectile
+            commands.spawn((
+                PbrBundle {
+                    mesh: meshes.add(Mesh::from(shape::UVSphere {
+                        radius: 0.1,
+                        ..default()
+                    })),
+                    material: materials.add(StandardMaterial {
+                        base_color: Color::YELLOW,
+                        emissive: Color::rgb_linear(5.0, 5.0, 0.0),
+                        ..default()
+                    }),
+                    transform: Transform::from_translation(spawn_position),
+                    ..default()
+                },
+                Bullet {
+                    speed: 20.0,
+                    lifetime: Timer::from_seconds(1.0, TimerMode::Once),
+                },
+                NotShadowCaster,
+            ));
+
+            // Spawn du flash de tir
+            commands.spawn((
+                PbrBundle {
+                    mesh: meshes.add(Mesh::from(shape::UVSphere {
+                        radius: 0.2,
+                        ..default()
+                    })),
+                    material: materials.add(StandardMaterial {
+                        base_color: Color::ORANGE,
+                        emissive: Color::rgb_linear(10.0, 5.0, 0.0),
+                        alpha_mode: AlphaMode::Blend,
+                        ..default()
+                    }),
+                    transform: Transform::from_translation(spawn_position),
+                    ..default()
+                },
+                MuzzleFlash {
+                    lifetime: Timer::from_seconds(0.1, TimerMode::Once),
+                },
+                NotShadowCaster,
+            ));
+        }
+    }
+}
+
+// Système de mise à jour des projectiles
+pub fn update_bullets(
+    mut commands: Commands,
+    mut bullets: Query<(Entity, &mut Transform, &mut Bullet)>,
+    time: Res<Time>,
+) {
+    for (entity, mut transform, mut bullet) in bullets.iter_mut() {
+        // Stocker le vecteur forward dans une variable locale
+        let forward = transform.forward();
+
+        // Utiliser la variable locale pour la mise à jour
+        transform.translation += forward * bullet.speed * time.delta_seconds();
+
+        bullet.lifetime.tick(time.delta());
+        if bullet.lifetime.finished() {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+// Système de mise à jour des effets de flash
+pub fn update_muzzle_flash(
+    mut commands: Commands,
+    mut flashes: Query<(Entity, &mut Transform, &mut MuzzleFlash)>,
+    time: Res<Time>,
+) {
+    for (entity, mut transform, mut flash) in flashes.iter_mut() {
+        flash.lifetime.tick(time.delta());
+        if flash.lifetime.finished() {
+            commands.entity(entity).despawn();
+        } else {
+            let scale = 1.0 - flash.lifetime.percent();
+            transform.scale = Vec3::splat(scale);
+        }
+    }
+}
 
 pub fn setup_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
     let scene_handle: Handle<Scene> = asset_server.load("Soldier.glb#Scene0");
@@ -165,6 +279,7 @@ pub fn setup_maze(
         reflectance: 0.2,
         ..default()
     });
+
     commands.spawn(PointLightBundle {
         point_light: PointLight {
             intensity: 1500.0,
@@ -192,7 +307,6 @@ pub fn setup_maze(
         ..default()
     });
 
-    // Spawn du joueur à la première position de départ trouvée
     'outer: for (y, row) in maze_data.iter().enumerate() {
         for (x, &cell) in row.iter().enumerate() {
             if cell == 2 {
@@ -205,13 +319,12 @@ pub fn setup_maze(
                     },
                     Player,
                 ));
-                // Spawn du modèle GLB du joueur
-                let forward_offset = 400.0; // Distance devant la caméra
+                let forward_offset = 400.0;
                 commands.spawn((
                     SceneBundle {
                         scene: player_assets.scene_handle.clone(),
                         transform: Transform::from_xyz(spawn_x, 1.0, spawn_z - forward_offset)
-                            .with_scale(Vec3::splat(0.06)), // Ajustez l'échelle selon votre modèle
+                            .with_scale(Vec3::splat(0.06)),
                         ..default()
                     },
                     PlayerModel,
@@ -223,7 +336,6 @@ pub fn setup_maze(
 
     let mut wall_count = 0;
 
-    // Spawn des murs selon la grille du labyrinthe
     for y in 0..grid_height {
         for x in 0..grid_width {
             if maze_data[y][x] == 1 {
@@ -255,27 +367,20 @@ pub fn setup_maze(
     }
 }
 
-// Système mis à jour pour positionner le modèle devant la caméra
 pub fn update_player_model(
     camera_query: Query<&Transform, (With<Player>, Without<PlayerModel>)>,
     mut model_query: Query<&mut Transform, (With<PlayerModel>, Without<Player>)>,
 ) {
     if let Ok(camera_transform) = camera_query.get_single() {
         if let Ok(mut model_transform) = model_query.get_single_mut() {
-            // Distance à laquelle le modèle doit se trouver devant la caméra
             let forward_offset = 2.0;
-            
-            // Calcul de la position devant la caméra
             let forward = camera_transform.forward();
             let offset = forward * forward_offset;
-            
-            // Mise à jour de la position du modèle
-            model_transform.translation = camera_transform.translation + Vec3::new(offset.x, -1.5, offset.z);
-            
-            // Gardez l'échelle actuelle
+            model_transform.translation =
+                camera_transform.translation + Vec3::new(offset.x, -1.5, offset.z);
             let current_scale = model_transform.scale;
-            // Rotation pour que le modèle regarde dans la même direction que la caméra
-            model_transform.rotation = Quat::from_rotation_y(camera_transform.rotation.to_euler(EulerRot::YXZ).0);
+            model_transform.rotation =
+                Quat::from_rotation_y(camera_transform.rotation.to_euler(EulerRot::YXZ).0);
             model_transform.scale = current_scale;
         }
     }
@@ -361,17 +466,3 @@ pub fn toggle_cursor_lock(keyboard_input: Res<Input<KeyCode>>, mut windows: Quer
         window.cursor.visible = !window.cursor.visible;
     }
 }
-// Système pour vérifier périodiquement l'état des autres joueurs
-/* pub fn debug_other_players(
-    other_players: Res<OtherPlayers>,
-    player_entities: Query<(&Transform, &OtherPlayer)>,
-) {
-    println!("État des autres joueurs: {:?}", other_players.players);
-    for (transform, other_player) in player_entities.iter() {
-        println!(
-            "Joueur {} à la position {:?}", 
-            other_player.username, 
-            transform.translation
-        );
-    }
-} */
