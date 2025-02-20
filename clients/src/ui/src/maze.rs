@@ -1,5 +1,4 @@
 // multiplayer_fps/clients/src/ui/maze.rs
-
 pub fn labyrinth() -> Vec<Vec<u8>> {
     vec![
         vec![1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],

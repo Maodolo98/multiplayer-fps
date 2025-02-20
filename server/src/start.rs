@@ -49,8 +49,8 @@ async fn process_message(
         msg if msg.starts_with("CONNECT") => handle_connect(socket, clients, msg, addr).await?,
         msg if msg.starts_with("MSG") => handle_message(socket, clients, msg).await?,
         msg if msg.starts_with("POSITION") => handle_position(socket, clients, msg, addr).await?,
-        msg if msg.starts_with("DISCONNECT") => handle_disconnect(socket, clients, msg).await?,
-        _ => {
+/*         msg if msg.starts_with("DISCONNECT") => handle_disconnect(socket, clients, msg).await?,
+ */        _ => {
             let error_message = "Error: Unknown message type";
             socket
                 .send_to(error_message.as_bytes(), addr)
@@ -144,7 +144,7 @@ async fn broadcast_message_to_all(
 // Dans process_message, ajoutez:
 
 
-// Puis implémentez cette fonction:
+/* // Puis implémentez cette fonction:
 async fn handle_disconnect(
     socket: &Arc<UdpSocket>,
     clients: &Clients,
@@ -167,4 +167,4 @@ async fn handle_disconnect(
         }
     }
     Ok(())
-}
+} */
