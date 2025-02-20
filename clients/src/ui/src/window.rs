@@ -30,7 +30,6 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
     App::new()
         .add_state::<GameState>()
         .add_plugins(DefaultPlugins)
-        .insert_resource(NetworkUpdateTimer(Timer::from_seconds(0.05, TimerMode::Repeating)))
         .add_plugins(FrameTimeDiagnosticsPlugin)
         .insert_resource(NetworkResource {
             socket,
@@ -60,6 +59,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 shooting_system,     // Nouveau système
                 update_bullets,      // Nouveau système
                 update_muzzle_flash, // Nouveau système
+                interpolate_player_positions,
             )
                 .run_if(in_state(GameState::Game)),
         )

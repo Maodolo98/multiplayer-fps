@@ -1,6 +1,4 @@
-// multiplayer_fps/clients/src/ui/maps.rs
-
-use bevy::{ecs::entity, input::mouse::MouseMotion, pbr::NotShadowCaster, prelude::*};
+use bevy::{input::mouse::MouseMotion, pbr::NotShadowCaster, prelude::*};
 use std::{net::SocketAddr, sync::Arc};
 use tokio::net::UdpSocket;
 
@@ -46,37 +44,26 @@ pub struct PlayerAssets {
 #[derive(Component)]
 pub struct PlayerModel;
 
-#[derive(Resource)]
-pub struct NetworkUpdateTimer(pub Timer);
-
 pub fn send_player_position(
     player_query: Query<(&Transform, &Player)>,
     network: Res<NetworkResource>,
-    time: Res<Time>,
-    mut timer: ResMut<NetworkUpdateTimer>,
 ) {
-    if !timer.0.tick(time.delta()).just_finished() {
-        return;
-    }
     for (transform, _) in player_query.iter() {
         let position_message = format!(
-            "POSITION {} x={:.2} y={:.2} z={:.2} ry={:.2}",
+            "POSITION {} x={:.2} y={:.2} z={:.2} r={rotation:.2}",
             network.username,
             transform.translation.x,
             transform.translation.y,
             transform.translation.z,
-            transform.rotation.to_euler(EulerRot::YXZ).0 // Add rotation Y
+            rotation = transform.rotation.to_euler(EulerRot::YXZ).0
         );
-                // In send_player_position
-    println!("Sending: {}", position_message);
-        
+
         if let Err(e) = network
-        .socket
-        .try_send_to(position_message.as_bytes(), network.server_addr)
+            .socket
+            .try_send_to(position_message.as_bytes(), network.server_addr)
         {
             eprintln!("Erreur envoi position: {}", e);
         }
-
     }
 }
 
@@ -179,63 +166,67 @@ pub fn receive_player_positions(
         }
     }
 }
+
 // Système de tir
 pub fn shooting_system(
     mut commands: Commands,
     keyboard: Res<Input<KeyCode>>,
-    player_query: Query<&Transform, With<Player>>,
+    weapon_query: Query<&Children, With<PlayerModel>>,
+    muzzle_query: Query<&GlobalTransform, With<WeaponMuzzle>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    _time: Res<Time>,
 ) {
     if keyboard.just_pressed(KeyCode::Space) {
-        if let Ok(player_transform) = player_query.get_single() {
-            let bullet_direction = player_transform.forward();
-            let spawn_position = player_transform.translation + (bullet_direction * 1.0);
+        // Récupérer l'arme du joueur
+        for children in weapon_query.iter() {
+            for &child in children.iter() {
+                // Récupérer le marqueur (WeaponMuzzle)
+                if let Ok(muzzle_transform) = muzzle_query.get(child) {
+                    // Spawner le projectile à la position du marqueur
+                    commands.spawn((
+                        PbrBundle {
+                            mesh: meshes.add(Mesh::from(shape::UVSphere {
+                                radius: 0.1,
+                                ..default()
+                            })),
+                            material: materials.add(StandardMaterial {
+                                base_color: Color::YELLOW,
+                                emissive: Color::rgb_linear(5.0, 5.0, 0.0),
+                                ..default()
+                            }),
+                            transform: Transform::from_translation(muzzle_transform.translation()),
+                            ..default()
+                        },
+                        Bullet {
+                            speed: 20.0,
+                            lifetime: Timer::from_seconds(1.0, TimerMode::Once),
+                        },
+                        NotShadowCaster,
+                    ));
 
-            // Spawn du projectile
-            commands.spawn((
-                PbrBundle {
-                    mesh: meshes.add(Mesh::from(shape::UVSphere {
-                        radius: 0.1,
-                        ..default()
-                    })),
-                    material: materials.add(StandardMaterial {
-                        base_color: Color::YELLOW,
-                        emissive: Color::rgb_linear(5.0, 5.0, 0.0),
-                        ..default()
-                    }),
-                    transform: Transform::from_translation(spawn_position),
-                    ..default()
-                },
-                Bullet {
-                    speed: 20.0,
-                    lifetime: Timer::from_seconds(1.0, TimerMode::Once),
-                },
-                NotShadowCaster,
-            ));
-
-            // Spawn du flash de tir
-            commands.spawn((
-                PbrBundle {
-                    mesh: meshes.add(Mesh::from(shape::UVSphere {
-                        radius: 0.2,
-                        ..default()
-                    })),
-                    material: materials.add(StandardMaterial {
-                        base_color: Color::ORANGE,
-                        emissive: Color::rgb_linear(10.0, 5.0, 0.0),
-                        alpha_mode: AlphaMode::Blend,
-                        ..default()
-                    }),
-                    transform: Transform::from_translation(spawn_position),
-                    ..default()
-                },
-                MuzzleFlash {
-                    lifetime: Timer::from_seconds(0.1, TimerMode::Once),
-                },
-                NotShadowCaster,
-            ));
+                    // Spawner le flash de tir
+                    commands.spawn((
+                        PbrBundle {
+                            mesh: meshes.add(Mesh::from(shape::UVSphere {
+                                radius: 0.2,
+                                ..default()
+                            })),
+                            material: materials.add(StandardMaterial {
+                                base_color: Color::ORANGE,
+                                emissive: Color::rgb_linear(10.0, 5.0, 0.0),
+                                alpha_mode: AlphaMode::Blend,
+                                ..default()
+                            }),
+                            transform: Transform::from_translation(muzzle_transform.translation()),
+                            ..default()
+                        },
+                        MuzzleFlash {
+                            lifetime: Timer::from_seconds(0.1, TimerMode::Once),
+                        },
+                        NotShadowCaster,
+                    ));
+                }
+            }
         }
     }
 }
@@ -247,19 +238,17 @@ pub fn update_bullets(
     time: Res<Time>,
 ) {
     for (entity, mut transform, mut bullet) in bullets.iter_mut() {
-        // Stocker le vecteur forward dans une variable locale
+        // Déplacer le projectile dans la direction de l'arme
         let forward = transform.forward();
-
-        // Utiliser la variable locale pour la mise à jour
         transform.translation += forward * bullet.speed * time.delta_seconds();
 
+        // Détruire le projectile après un certain temps
         bullet.lifetime.tick(time.delta());
         if bullet.lifetime.finished() {
             commands.entity(entity).despawn();
         }
     }
 }
-
 // Système de mise à jour des effets de flash
 pub fn update_muzzle_flash(
     mut commands: Commands,
@@ -276,6 +265,9 @@ pub fn update_muzzle_flash(
         }
     }
 }
+
+#[derive(Component)]
+pub struct WeaponMuzzle; // Marqueur pour le point de spawn des projectiles
 
 pub fn setup_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
     let weapon_handle: Handle<Scene> = asset_server.load("armes.glb#Scene0");
@@ -366,12 +358,17 @@ pub fn setup_maze(
             ..default()
         },
         PlayerModel,
-    ));
+    ))
+    .with_children(|parent| {
+        parent.spawn((
+            TransformBundle::from(Transform::from_xyz(0.0, 0.0, 1.0)),
+            WeaponMuzzle,
+        ));
+    });
     break 'outer;
 }
         }
     }
-    
 
     let mut wall_count = 0;
 
@@ -414,7 +411,7 @@ pub fn update_player_model(
         if let Ok(mut weapon_transform) = model_query.get_single_mut() {
             // Décalage pour positionner l'arme au milieu de la caméra
             let forward_offset = 0.5; // L'arme est légèrement en avant de la caméra
-            let down_offset = -0.3; // L'arme est légèrement en bas de la caméra
+            let down_offset = -0.2; // L'arme est légèrement en bas de la caméra
 
             // Calculer la position de l'arme
             let forward = camera_transform.forward();
@@ -427,7 +424,6 @@ pub fn update_player_model(
         }
     }
 }
-
 
 pub fn player_movement(
     keyboard_input: Res<Input<KeyCode>>,
@@ -507,5 +503,20 @@ pub fn toggle_cursor_lock(keyboard_input: Res<Input<KeyCode>>, mut windows: Quer
             _ => bevy::window::CursorGrabMode::None,
         };
         window.cursor.visible = !window.cursor.visible;
+    }
+}
+
+
+pub fn interpolate_player_positions(
+    mut player_entities: Query<(&mut Transform, &OtherPlayer)>,
+    other_players: Res<OtherPlayers>,
+    time: Res<Time>,
+) {
+    for (mut transform, other_player) in player_entities.iter_mut() {
+        if let Some((current_position, target_position)) = other_players.positions.get(&other_player.username) {
+            // Interpoler la position actuelle vers la position cible
+            let lerp_factor = 5.0 * time.delta_seconds(); // Ajustez ce facteur pour contrôler la vitesse d'interpolation
+            transform.translation = current_position.lerp(*target_position, lerp_factor);
+        }
     }
 }
