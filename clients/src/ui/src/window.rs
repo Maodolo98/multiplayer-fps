@@ -45,7 +45,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
         )
         .add_systems(
             OnEnter(GameState::Game),
-            (cleanup_menu, setup_maze, setup_minimap, setup_fps_text,setup_player_gun),
+            (cleanup_menu, setup_maze, setup_minimap, setup_fps_text,setup_player_gun, setup_player),
         )
         .add_systems(
             Update,
@@ -64,6 +64,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 interpolate_bullets,
                 check_player_death,
                 check_own_death,          // Nouveau système pour vérifier la mort du joueur local
+                handle_respawn,
                 update_health_ui,
                 update_game_over_messages, // Nouveau système pour les messages temporaires
                 update_cursor_visibility,  // Nouveau système pour gérer la visibilité du curseur

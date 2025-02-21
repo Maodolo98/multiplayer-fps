@@ -16,7 +16,7 @@ pub struct Wall {
 
 #[derive(Resource)]
 pub struct SpawnPoints {
-    positions: Vec<Vec2>, // Stocke les coordonnées x,z des points de spawn valides
+    pub positions: Vec<Vec2>, // Stocke les coordonnées x,z des points de spawn valides
 }
 
 #[derive(Component)] // Déclarer WeaponMuzzle comme un composant
@@ -121,6 +121,7 @@ pub fn receive_player_positions(
                                 OtherPlayer {
                                     username: username.clone(),
                                 },
+                                Health { value: 100 },
                             ))
                             .id();
 
@@ -235,6 +236,7 @@ pub fn setup_maze(
                         fire_rate: Timer::from_seconds(0.1, TimerMode::Repeating), // Exemple de cadence de tir
                         bullet_speed: 20.0, // Exemple de vitesse de balle
                     },
+                    Health { value: 100 },
                 ));
 
                 commands
@@ -321,62 +323,133 @@ pub fn player_movement(
 ) {
     let move_speed = 5.0;
     let mouse_sensitivity = 0.001;
-    let collision_distance = 0.5;
+    let _collision_distance = 1.2; // Augmenté pour une meilleure détection frontale
+    let player_radius = 0.7; // Augmenté pour éviter les collisions frontales
+    let front_margin = 0.9; // Marge supplémentaire pour les collisions frontales
 
     let mouse_delta = mouse_motion
         .iter()
         .fold(Vec2::ZERO, |acc, ev| acc + ev.delta);
 
     for mut transform in player_query.iter_mut() {
-        let mut move_direction = Vec3::ZERO;
-
         if mouse_delta.x != 0.0 {
-            transform.rotation =
-                transform.rotation * Quat::from_rotation_y(-mouse_delta.x * mouse_sensitivity);
+            transform.rotation = transform.rotation * Quat::from_rotation_y(-mouse_delta.x * mouse_sensitivity);
         }
 
         transform.translation.y = 1.5;
 
+        let mut move_direction = Vec3::ZERO;
+        let forward = transform.forward();
+        let right = transform.right();
+
+        // Détecter si le joueur se déplace vers l'avant
+        let mut is_moving_forward = false;
+        
         if keyboard_input.pressed(KeyCode::Up) {
-            let forward = transform.forward();
             move_direction += Vec3::new(forward.x, 0.0, forward.z);
+            is_moving_forward = true;
         }
         if keyboard_input.pressed(KeyCode::Down) {
-            let forward = transform.forward();
             move_direction -= Vec3::new(forward.x, 0.0, forward.z);
         }
         if keyboard_input.pressed(KeyCode::Left) {
-            let right = transform.right();
             move_direction -= Vec3::new(right.x, 0.0, right.z);
         }
         if keyboard_input.pressed(KeyCode::Right) {
-            let right = transform.right();
             move_direction += Vec3::new(right.x, 0.0, right.z);
         }
 
         if move_direction != Vec3::ZERO {
-            let move_offset = move_direction.normalize() * move_speed * time.delta_seconds();
-            let mut proposed_position = transform.translation + move_offset;
-            proposed_position.y = 1.5;
+            move_direction = move_direction.normalize();
+            let current_pos = transform.translation;
+            let move_delta = move_direction * move_speed * time.delta_seconds();
+            let mut new_pos = current_pos + move_delta;
+            new_pos.y = 1.5;
 
-            let mut collision_detected = false;
-            for wall in wall_query.iter() {
-                let wall_min = wall.position - (wall.size / 2.0);
-                let wall_max = wall.position + (wall.size / 2.0);
+            let mut final_pos = current_pos;
+            let mut can_move = true;
 
-                if proposed_position.x > wall_min.x - collision_distance
-                    && proposed_position.x < wall_max.x + collision_distance
-                    && proposed_position.z > wall_min.z - collision_distance
-                    && proposed_position.z < wall_max.z + collision_distance
-                {
-                    collision_detected = true;
-                    break;
+            // Vérification préliminaire des collisions frontales si le joueur avance
+            if is_moving_forward {
+                let front_check_pos = current_pos + (forward * (player_radius + front_margin));
+                for wall in wall_query.iter() {
+                    let wall_center = wall.position;
+                    let half_size = wall.size / 2.0;
+                    
+                    let dx = (front_check_pos.x - wall_center.x).abs();
+                    let dz = (front_check_pos.z - wall_center.z).abs();
+
+                    if dx < (half_size.x + player_radius) && dz < (half_size.z + player_radius) {
+                        can_move = false;
+                        break;
+                    }
                 }
             }
 
-            if !collision_detected {
-                transform.translation = proposed_position;
+            if can_move {
+                // Vérification des collisions pour chaque axe
+                let axes = [
+                    Vec3::new(move_delta.x, 0.0, 0.0),
+                    Vec3::new(0.0, 0.0, move_delta.z),
+                ];
+
+                for axis_movement in axes.iter() {
+                    let test_pos = final_pos + *axis_movement;
+                    let mut collision = false;
+
+                    for wall in wall_query.iter() {
+                        let wall_center = wall.position;
+                        let half_size = wall.size / 2.0;
+                        
+                        let dx = (test_pos.x - wall_center.x).abs();
+                        let dz = (test_pos.z - wall_center.z).abs();
+
+                        let effective_radius = if is_moving_forward {
+                            player_radius + front_margin
+                        } else {
+                            player_radius
+                        };
+
+                        if dx < (half_size.x + effective_radius) && dz < (half_size.z + effective_radius) {
+                            collision = true;
+                            break;
+                        }
+                    }
+
+                    if !collision {
+                        final_pos = test_pos;
+                    } else {
+                        // Système de glissement modifié
+                        let slide_amount = 0.05; // Réduit pour plus de précision
+                        let perpendicular = if axis_movement.x != 0.0 {
+                            Vec3::new(0.0, 0.0, move_delta.z.signum() * slide_amount)
+                        } else {
+                            Vec3::new(move_delta.x.signum() * slide_amount, 0.0, 0.0)
+                        };
+
+                        let slide_pos = final_pos + perpendicular;
+                        let mut slide_collision = false;
+
+                        for wall in wall_query.iter() {
+                            let wall_center = wall.position;
+                            let half_size = wall.size / 2.0;
+                            let dx = (slide_pos.x - wall_center.x).abs();
+                            let dz = (slide_pos.z - wall_center.z).abs();
+
+                            if dx < (half_size.x + player_radius) && dz < (half_size.z + player_radius) {
+                                slide_collision = true;
+                                break;
+                            }
+                        }
+
+                        if !slide_collision {
+                            final_pos = slide_pos;
+                        }
+                    }
+                }
             }
+
+            transform.translation = final_pos;
         }
     }
 }

@@ -1,6 +1,9 @@
 // multiplayer_fps/clients/src/ui/shoot.rs
 
+use bevy::ecs::entity;
 use bevy::prelude::*;
+use bevy::window::CursorGrabMode;
+use rand::seq::SliceRandom;
 use std::time::Duration;
 
 use crate::maps::*;
@@ -375,73 +378,61 @@ pub fn check_player_death(
 // Système pour gérer la propre mort du joueur
 pub fn check_own_death(
     mut commands: Commands,
-    player_query: Query<&Health, With<Player>>,
+    mut player_query: Query<(Entity, &Health, &mut PlayerState), With<Player>>,
     asset_server: Res<AssetServer>,
-    game_state: ResMut<NextState<GameState>>,
+    mut windows: Query<&mut Window>,
+    spawn_points: Res<SpawnPoints>,
 ) {
-    if let Ok(health) = player_query.get_single() {
-        if health.value <= 0 {
-            // Afficher un message "Game Over" en plein écran
-            commands.spawn((
-                NodeBundle {
-                    style: Style {
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
-                        position_type: PositionType::Absolute,
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                    background_color: Color::rgba(0.0, 0.0, 0.0, 0.8).into(),
+    let _ = spawn_points;
+    if let Ok((_entity, health, mut player_state)) = player_query.get_single_mut() {
+        if health.value <= 0 && player_state.is_alive {
+            player_state.is_alive = false;
+            player_state.respawn_timer = Some(Timer::new(Duration::from_secs(5), TimerMode::Once));
+            
+            // Afficher l'écran de mort
+            commands.spawn(NodeBundle {
+                style: Style {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    position_type: PositionType::Absolute,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    flex_direction: FlexDirection::Column,
                     ..default()
                 },
-            )).with_children(|parent| {
-                parent.spawn(
-                    TextBundle::from_section(
-                        "GAME OVER",
-                        TextStyle {
-                            font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                            font_size: 120.0,
-                            color: Color::RED,
-                        },
-                    )
-                );
-                
-                // Ajouter un bouton pour retourner au menu
-                parent.spawn((
-                    ButtonBundle {
-                        style: Style {
-                            width: Val::Px(200.0),
-                            height: Val::Px(60.0),
-                            margin: UiRect::all(Val::Px(20.0)),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                        background_color: Color::rgb(0.6, 0.0, 0.0).into(),
-                        ..default()
+                background_color: Color::rgba(0.0, 0.0, 0.0, 0.8).into(),
+                ..default()
+            })
+            .insert(DeathScreen)
+            .with_children(|parent| {
+                parent.spawn(TextBundle::from_section(
+                    "VOUS ÊTES MORT",
+                    TextStyle {
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 120.0,
+                        color: Color::RED,
                     },
-                    ReturnToMenuButton,
-                )).with_children(|button| {
-                    button.spawn(
-                        TextBundle::from_section(
-                            "Retour au menu",
-                            TextStyle {
-                                font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                                font_size: 24.0,
-                                color: Color::WHITE,
-                            },
-                        )
-                    );
-                });
+                ));
+                
+                parent.spawn(TextBundle::from_section(
+                    "Réapparition dans 5 secondes...",
+                    TextStyle {
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 40.0,
+                        color: Color::WHITE,
+                    },
+                ))
+                .insert(RespawnText);
             });
-            
-            // Activer le curseur de la souris
-            // (Cela permettra à l'utilisateur de cliquer sur le bouton "Retour au menu")
-            commands.insert_resource(CursorState::Visible);
+
+            // Libérer le curseur
+            let mut window = windows.single_mut();
+            window.cursor.grab_mode = CursorGrabMode::None;
+            window.cursor.visible = true;
         }
     }
 }
+
 
 // Resource pour l'état du curseur
 #[derive(Resource)]
@@ -496,6 +487,87 @@ pub fn update_game_over_messages(
         message.timer.tick(time.delta());
         if message.timer.finished() {
             commands.entity(entity).despawn();
+        }
+    }
+}
+
+#[derive(Component)]
+pub struct PlayerState {
+    pub is_alive: bool,
+    pub respawn_timer: Option<Timer>,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        Self {
+            is_alive: true,
+            respawn_timer: None,
+        }
+    }
+}
+pub fn setup_player(mut commands: Commands, player_query: Query<Entity, With<Player>>) {
+    if let Ok(player_entity) = player_query.get_single() {
+        commands.entity(player_entity).insert((
+            PlayerState::default(),
+            Health { value: 100 },
+        ));
+    }
+}
+
+#[derive(Component)]
+pub struct DeathScreen;
+
+#[derive(Component)]
+pub struct RespawnText;
+
+pub fn handle_respawn(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut player_query: Query<(&mut Health, &mut PlayerState, &mut Transform), With<Player>>,
+    death_screen_query: Query<Entity, With<DeathScreen>>,
+    mut respawn_text_query: Query<&mut Text, With<RespawnText>>,
+    spawn_points: Res<SpawnPoints>,
+    mut windows: Query<&mut Window>,
+    network: Res<NetworkResource>,
+) {
+    if let Ok((mut health, mut player_state, mut transform)) = player_query.get_single_mut() {
+        if let Some(ref mut timer) = player_state.respawn_timer {
+            timer.tick(time.delta());
+            
+            // Update countdown text
+            if let Ok(mut text) = respawn_text_query.get_single_mut() {
+                let remaining = (timer.duration().as_secs_f32() - timer.elapsed_secs()).ceil() as i32;
+                text.sections[0].value = format!("Réapparition dans {} secondes...", remaining);
+            }
+            
+            if timer.finished() {
+                // Réinitialiser le joueur
+                player_state.is_alive = true;
+                player_state.respawn_timer = None;
+                health.value = 100;
+
+                // Choisir un point de spawn aléatoire
+                let mut rng = rand::thread_rng();
+                if let Some(spawn_point) = spawn_points.positions.choose(&mut rng) {
+                    transform.translation = Vec3::new(spawn_point.x, 1.5, spawn_point.y);
+                }
+
+                // Envoyer un message de réapparition au serveur
+                let respawn_message = format!("RESPAWN {}", network.username);
+                if let Err(e) = network.socket.try_send_to(respawn_message.as_bytes(), network.server_addr) {
+                    eprintln!("Erreur envoi message de réapparition: {}", e);
+                }
+
+                // Nettoyer l'écran de mort
+                if let Ok(death_screen) = death_screen_query.get_single() {
+                    commands.entity(death_screen).despawn_recursive();
+                }
+
+                // Recapturer le curseur
+                let mut window = windows.single_mut();
+                window.cursor.grab_mode = CursorGrabMode::Locked;
+                window.cursor.visible = false;
+            }
         }
     }
 }

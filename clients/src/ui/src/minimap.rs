@@ -44,6 +44,7 @@ pub fn setup_minimap(mut commands: Commands) {
             ));
         });
 }
+
 pub fn update_minimap(
     player_query: Query<&Transform, With<Player>>,
     mut marker_query: Query<&mut Style, With<MinimapPlayerMarker>>,
@@ -57,21 +58,25 @@ pub fn update_minimap(
     };
     let minimap_size = node.size();
 
+    // Taille d'une cellule dans la minimap
+    let cell_size = MINIMAP_SIZE / (MAZE_SIZE / 5.0); // 5.0 est la taille d'une cellule dans le labyrinthe
+
     for mut style in marker_query.iter_mut() {
+        // Normaliser la position du joueur par rapport à la taille du labyrinthe
         let normalized_x = (player_transform.translation.x + MAZE_SIZE / 2.0) / MAZE_SIZE;
         let normalized_z = (player_transform.translation.z + MAZE_SIZE / 2.0) / MAZE_SIZE;
-        style.left = Val::Px(
-            (normalized_x * (minimap_size.x - MARKER_SIZE))
-                .max(0.0)
-                .min(minimap_size.x - MARKER_SIZE),
-        );
-        style.top = Val::Px(
-            (normalized_z * (minimap_size.y - MARKER_SIZE))
-                .max(0.0)
-                .min(minimap_size.y - MARKER_SIZE),
-        );
+
+        // Centrer le marqueur sur les chemins en ajustant la position
+        let centered_x = (normalized_x * (minimap_size.x - cell_size)).max(0.0).min(minimap_size.x - cell_size);
+        let centered_z = (normalized_z * (minimap_size.y - cell_size)).max(0.0).min(minimap_size.y - cell_size);
+
+        // Ajuster la position du marqueur pour qu'il soit au centre des chemins
+        style.left = Val::Px(centered_x + (cell_size - MARKER_SIZE) / 2.0);
+        style.top = Val::Px(centered_z + (cell_size - MARKER_SIZE) / 2.0);
     }
 }
+
+
 pub fn draw_minimap_walls(
     mut commands: Commands,
     wall_query: Query<(&Wall, Entity), Added<Wall>>,
