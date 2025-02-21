@@ -1,8 +1,7 @@
 pub mod window;
 pub mod maps;
 mod minimap;
-
-pub mod fps_display; 
+pub mod shoot;
 pub mod start;
-//pub mod otherplayer;
 pub mod maze;
+pub mod fps_display; 

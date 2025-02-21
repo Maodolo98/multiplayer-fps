@@ -109,7 +109,7 @@ pub fn receive_player_positions(
                     .trim_start_matches("x=")
                     .parse::<f32>()
                     .unwrap_or(0.0);
-                let y = parts[3]
+                let _y = parts[3]
                     .trim_start_matches("y=")
                     .parse::<f32>()
                     .unwrap_or(0.0);
