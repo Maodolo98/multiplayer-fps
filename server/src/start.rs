@@ -51,6 +51,8 @@ async fn process_message(
         msg if msg.starts_with("POSITION") => handle_position(socket, clients, msg, addr).await?,
         msg if msg.starts_with("SHOT") => handle_shot(socket, clients, msg, addr).await?,
         msg if msg.starts_with("DEATH") => handle_death(socket, clients, msg).await?,
+        msg if msg.starts_with("RESPAWN") => handle_respawn(socket, clients, msg, addr).await?,
+
 
         _ => {
             let error_message = "Error: Unknown message type";
@@ -205,6 +207,31 @@ async fn handle_death(
                     if let Err(e) = socket.send_to(death_notification.as_bytes(), client_addr).await {
                         eprintln!("Erreur lors de l'envoi de la notification de mort: {}", e);
                     }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn handle_respawn(
+    socket: &Arc<UdpSocket>,
+    clients: &Clients,
+    message: &str,
+    addr: std::net::SocketAddr,
+) -> Result<(), String> {
+    if let Some(username) = message.split_whitespace().nth(1) {
+        let mut clients_guard = clients.write().await;
+        
+        // Réinsérer le joueur dans la liste des clients
+        clients_guard.insert(username.to_string(), addr);
+        
+        // Informer les autres joueurs
+        let respawn_notification = format!("RESPAWN {}", username);
+        for (_, client_addr) in clients_guard.iter() {
+            if client_addr != &addr {
+                if let Err(e) = socket.send_to(respawn_notification.as_bytes(), client_addr).await {
+                    eprintln!("Erreur lors de l'envoi de la notification de réapparition: {}", e);
                 }
             }
         }
