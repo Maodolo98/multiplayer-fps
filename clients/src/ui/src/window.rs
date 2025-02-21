@@ -45,11 +45,12 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
         )
         .add_systems(
             OnEnter(GameState::Game),
-            (cleanup_menu, setup_maze, setup_minimap, setup_fps_text,setup_player_gun, setup_player),
+            (cleanup_menu, setup_maze, setup_minimap, setup_fps_text,setup_player_gun, setup_player,setup_username_ui),
         )
         .add_systems(
             Update,
             (
+                update_username_ui,
                 player_movement,
                 update_player_model,
                 toggle_cursor_lock,
@@ -290,4 +291,48 @@ pub fn check_player_death(
             );
         }
     }
+}
+
+#[derive(Component)]
+pub struct UsernameText;
+
+pub fn update_username_ui(
+    network: Res<NetworkResource>,
+    mut username_text_query: Query<&mut Text, With<UsernameText>>,
+) {
+    if let Ok(mut text) = username_text_query.get_single_mut() {
+        text.sections[0].value = format!("Joueur: {}", network.username.to_uppercase()); // Met à jour le texte
+    }
+}
+
+pub fn setup_username_ui(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    network: Res<NetworkResource>,
+) {
+    commands.spawn((
+        NodeBundle {
+            style: Style {
+                top : Val::Px(10.0),
+                position_type: PositionType::Absolute,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                width: Val::Percent(100.0),
+                ..default()
+            },
+            ..default()
+        },
+    )).with_children(|parent| {
+        parent.spawn((
+            TextBundle::from_section(
+                format!("Joueur: {}", network.username),
+                TextStyle {
+                    font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                    font_size: 24.0,
+                    color: Color::WHITE,
+                },
+            ),
+            UsernameText,
+        ));
+    });
 }
