@@ -49,8 +49,10 @@ async fn process_message(
         msg if msg.starts_with("CONNECT") => handle_connect(socket, clients, msg, addr).await?,
         msg if msg.starts_with("MSG") => handle_message(socket, clients, msg).await?,
         msg if msg.starts_with("POSITION") => handle_position(socket, clients, msg, addr).await?,
-/*         msg if msg.starts_with("DISCONNECT") => handle_disconnect(socket, clients, msg).await?,
- */        _ => {
+        msg if msg.starts_with("SHOT") => handle_shot(socket, clients, msg, addr).await?,
+        msg if msg.starts_with("DEATH") => handle_death(socket, clients, msg).await?,
+
+        _ => {
             let error_message = "Error: Unknown message type";
             socket
                 .send_to(error_message.as_bytes(), addr)
@@ -67,9 +69,16 @@ async fn handle_position(
     message: &str,
     addr: std::net::SocketAddr,
 ) -> Result<(), String> {
-    println!("Handling position message: '{}' from {}", message, addr);
+    // Envoyer directement sans logging pour maximiser la performance
     let clients_guard = clients.read().await;
-    broadcast_message_to_all(socket, &clients_guard, message, &addr).await?;
+    
+    // Transmettre immédiatement, sans logging superflu
+    for (_, client_addr) in clients_guard.iter() {
+        if client_addr != &addr {
+            // Envoyer sans attendre de confirmation pour optimiser la vitesse
+            let _ = socket.send_to(message.as_bytes(), client_addr).await;
+        }
+    }
     Ok(())
 }
 
@@ -141,11 +150,38 @@ async fn broadcast_message_to_all(
     }
     Ok(())
 }
-// Dans process_message, ajoutez:
 
+async fn handle_shot(
+    socket: &Arc<UdpSocket>,
+    clients: &Clients,
+    message: &str,
+    sender_addr: std::net::SocketAddr,
+) -> Result<(), String> {
+    // Éviter le logging inutile qui peut ralentir le traitement
+    let clients_guard = clients.read().await;
+    
+    // Utiliser un buffer pré-alloué pour les données du message
+    let message_bytes = message.as_bytes();
+    
+    // Envoyer en parallèle à tous les clients
+    let mut sends = Vec::new();
+    for (_, client_addr) in clients_guard.iter() {
+        if client_addr != &sender_addr {
+            sends.push(socket.send_to(message_bytes, client_addr));
+        }
+    }
+    
+    // Attendre que tous les envois soient terminés
+    for send in sends {
+        if let Err(e) = send.await {
+            eprintln!("Erreur d'envoi: {}", e);
+        }
+    }
+    
+    Ok(())
+}
 
-/* // Puis implémentez cette fonction:
-async fn handle_disconnect(
+async fn handle_death(
     socket: &Arc<UdpSocket>,
     clients: &Clients,
     message: &str,
@@ -153,18 +189,25 @@ async fn handle_disconnect(
     if let Some(username) = message.split_whitespace().nth(1) {
         let mut clients_guard = clients.write().await;
         
-        if clients_guard.remove(username).is_some() {
-            println!("Client disconnected: {}", username);
+        // Sauvegarder l'adresse avant de supprimer le client
+        let client_addr = clients_guard.get(username).cloned();
+        
+        // Supprimer le client
+        clients_guard.remove(username);
+        println!("Player {} has died and been removed from the game.", username);
+        
+        // Diffuser le message de mort à tous les autres joueurs
+        if let Some(sender_addr) = client_addr {
+            let death_notification = format!("DEATH {}", username);
             
-            // Informer les autres clients
-            let disconnect_message = format!("DISCONNECT {}", username);
             for (_, client_addr) in clients_guard.iter() {
-                socket
-                    .send_to(disconnect_message.as_bytes(), client_addr)
-                    .await
-                    .map_err(|e| e.to_string())?;
+                if client_addr != &sender_addr {
+                    if let Err(e) = socket.send_to(death_notification.as_bytes(), client_addr).await {
+                        eprintln!("Erreur lors de l'envoi de la notification de mort: {}", e);
+                    }
+                }
             }
         }
     }
     Ok(())
-} */
+}

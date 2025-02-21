@@ -2,6 +2,7 @@
 use crate::fps_display::*;
 use crate::maps::*;
 use crate::minimap::*;
+use crate::shoot::*;
 use bevy::app::AppExit;
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
@@ -19,7 +20,7 @@ struct MenuCamera;
 struct QuitButton;
 
 #[derive(States, Default, Debug, Clone, Eq, PartialEq, Hash)]
-enum GameState {
+pub enum GameState {
     #[default]
     Menu,
     Game,
@@ -37,14 +38,14 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
             username,
         })
         .insert_resource(OtherPlayers::default()) // Ajout de la ressource OtherPlayers
-        .add_systems(Startup, (setup_assets, setup))
+        .add_systems(Startup, (setup_assets, setup, setup_bullet_assets))
         .add_systems(
             Update,
             (handle_play_button, handle_quit_button).run_if(in_state(GameState::Menu)),
         )
         .add_systems(
             OnEnter(GameState::Game),
-            (cleanup_menu, setup_maze, setup_minimap, setup_fps_text),
+            (cleanup_menu, setup_maze, setup_minimap, setup_fps_text,setup_player_gun),
         )
         .add_systems(
             Update,
@@ -56,10 +57,17 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 update_fps_text,
                 send_player_position,
                 receive_player_positions,
-                shooting_system,     // Nouveau système
-                update_bullets,      // Nouveau système
-                update_muzzle_flash, // Nouveau système
                 interpolate_player_positions,
+                shooting_system,
+                update_bullets,
+                receive_shots,
+                interpolate_bullets,
+                check_player_death,
+                check_own_death,          // Nouveau système pour vérifier la mort du joueur local
+                update_health_ui,
+                update_game_over_messages, // Nouveau système pour les messages temporaires
+                update_cursor_visibility,  // Nouveau système pour gérer la visibilité du curseur
+                handle_return_to_menu_button, // Nouveau système pour le bouton de retour au menu
             )
                 .run_if(in_state(GameState::Game)),
         )
@@ -246,6 +254,39 @@ fn handle_quit_button(
             Interaction::None => {
                 *background_color = Color::rgb(0.8, 0.2, 0.2).into();
             }
+        }
+    }
+}
+
+pub fn check_player_death(
+    mut commands: Commands,
+    player_query: Query<(Entity, &Health), With<OtherPlayer>>, // Vérifier les adversaires
+    game_state: ResMut<NextState<GameState>>,
+    asset_server: Res<AssetServer>,
+) {
+    let _ = game_state;
+    for (entity, health) in player_query.iter() {
+        if health.value <= 0 {
+            commands.entity(entity).despawn_recursive(); // Retirer l'adversaire du jeu
+            println!("Adversaire mort!");
+
+            // Afficher un message "Adversaire mort" (optionnel)
+            commands.spawn(
+                TextBundle::from_section(
+                    "Adversaire mort!",
+                    TextStyle {
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 60.0,
+                        color: Color::RED,
+                    },
+                )
+                .with_style(Style {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(200.0),
+                    left: Val::Px(200.0),
+                    ..default()
+                }),
+            );
         }
     }
 }

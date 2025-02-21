@@ -87,7 +87,7 @@ pub fn shooting_system(
                 let right = rotation * Vec3::X; // Vec3::X est la direction droite dans l'espace local
 
                 // Définir un décalage à droite (par exemple, 0.2 unités)
-                let right_offset = right * 0.2;
+                let right_offset = right * 0.15;
 
                 // Calculer la position de départ de la balle avec le décalage à droite
                 let spawn_position = translation + right_offset;

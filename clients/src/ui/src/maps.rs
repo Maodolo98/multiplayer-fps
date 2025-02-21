@@ -1,11 +1,9 @@
-use bevy::{input::mouse::MouseMotion, pbr::NotShadowCaster, prelude::*};
+// multiplayer_fps/clients/src/ui/maps.rs
+
+use bevy::{input::mouse::MouseMotion, prelude::*};
+use rand::seq::SliceRandom;
 use std::{net::SocketAddr, sync::Arc};
 use tokio::net::UdpSocket;
-
-/* #[derive(Component, Clone)]
-pub struct MazeCell {
-    walls: [bool; 4], // [haut, droite, bas, gauche]
-} */
 
 #[derive(Component)]
 pub struct Player;
@@ -16,17 +14,13 @@ pub struct Wall {
     pub size: Vec3,
 }
 
-// Nouveaux composants pour le système de tir
-#[derive(Component)]
-pub struct Bullet {
-    speed: f32,
-    lifetime: Timer,
+#[derive(Resource)]
+pub struct SpawnPoints {
+    positions: Vec<Vec2>, // Stocke les coordonnées x,z des points de spawn valides
 }
 
-#[derive(Component)]
-pub struct MuzzleFlash {
-    lifetime: Timer,
-}
+#[derive(Component)] // Déclarer WeaponMuzzle comme un composant
+pub struct WeaponMuzzle;
 
 #[derive(Resource)]
 pub struct NetworkResource {
@@ -37,7 +31,7 @@ pub struct NetworkResource {
 
 #[derive(Resource)]
 pub struct PlayerAssets {
-    weapon_handle: Handle<Scene>, // Modèle d'arme pour le joueur local
+    weapon_handle: Handle<Scene>,  // Modèle d'arme pour le joueur local
     soldier_handle: Handle<Scene>, // Modèle de soldat pour les autres joueurs
 }
 
@@ -69,15 +63,17 @@ pub fn send_player_position(
 
 use std::collections::HashMap;
 
+use crate::shoot::Gun;
+
 #[derive(Resource, Default)]
 pub struct OtherPlayers {
-    players: HashMap<String, Entity>,
-    positions: HashMap<String, (Vec3, Vec3)>, // Stocke (position actuelle, position cible)
+    pub players: HashMap<String, Entity>,
+    pub positions: HashMap<String, (Vec3, Vec3)>, // Stocke (position actuelle, position cible)
 }
 
 #[derive(Component)]
 pub struct OtherPlayer {
-    username: String,
+    pub username: String,
 }
 
 pub fn receive_player_positions(
@@ -86,188 +82,72 @@ pub fn receive_player_positions(
     mut other_players: ResMut<OtherPlayers>,
     mut player_entities: Query<(&mut Transform, &OtherPlayer)>,
     player_assets: Res<PlayerAssets>,
+    spawn_points: Res<SpawnPoints>,
 ) {
     let mut buffer = [0; 1024];
 
     if let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
         let message = String::from_utf8_lossy(&buffer[..size]).to_string();
-        println!("Message reçu: {}", message);
-
+        
         if message.starts_with("POSITION") {
             let parts: Vec<&str> = message.split_whitespace().collect();
-            println!("Parts: {:?}", parts);
-
+            
             if parts.len() >= 6 {
                 let username = parts[1].to_string();
 
                 if username == network.username {
-                    println!("Message ignoré (propre position)");
                     return;
                 }
 
-                let x = parts[2]
-                    .trim_start_matches("x=")
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
-                let _y = parts[3]
-                    .trim_start_matches("y=")
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
-                let z = parts[4]
-                    .trim_start_matches("z=")
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
-                // let rotation = parts[5];
-                // Extraire la rotation
                 let rotation = parts[5]
                     .trim_start_matches("r=")
                     .parse::<f32>()
                     .unwrap_or(0.0);
 
-                let position = Vec3::new(x, 0.0, z); // Position Y fixée à 0
-                let rotation_quat = Quat::from_rotation_y(rotation);
+                if !other_players.players.contains_key(&username) {
+                    // Nouveau joueur : position aléatoire
+                    let mut rng = rand::thread_rng();
+                    if let Some(spawn_point) = spawn_points.positions.choose(&mut rng) {
+                        println!("Nouveau joueur {} spawn à {:?}", username, spawn_point);
+                        let entity = commands
+                            .spawn((
+                                SceneBundle {
+                                    scene: player_assets.soldier_handle.clone(),
+                                    transform: Transform::from_xyz(spawn_point.x, 1.0, spawn_point.y)
+                                        .with_rotation(Quat::from_rotation_y(rotation))
+                                        .with_scale(Vec3::splat(0.06)),
+                                    ..default()
+                                },
+                                OtherPlayer {
+                                    username: username.clone(),
+                                },
+                            ))
+                            .id();
 
-                println!("Position reçue pour {}: {:?}", username, position);
-                println!("Rotation reçue pour {}: {:?}", username, rotation_quat);
-
-                if let Some(&entity) = other_players.players.get(&username) {
-                    
-                    if let Ok((mut transform, _)) = player_entities.get_mut(entity) {
-
-                        if let Some((current_position, _)) = other_players.positions.get_mut(&username) {
-                            *current_position = transform.translation; // Garder la position actuelle
-                        }
-                        other_players.positions.insert(username.clone(), (transform.translation, position));
-                        transform.rotation = rotation_quat;
-                        println!("Position mise à jour pour {}", username);
+                        other_players.players.insert(username, entity);
                     }
                 } else {
-                    println!("Création d'un nouveau joueur: {}", username);
-                    let entity = commands
-                        .spawn((
-                            SceneBundle {
-                                scene: player_assets.soldier_handle.clone(),
-                                transform: Transform::from_translation(position)
-                                    .with_rotation(rotation_quat)
-                                    .with_scale(Vec3::splat(0.06)),
+                    // Joueur existant : mise à jour de la position
+                    let x = parts[2]
+                        .trim_start_matches("x=")
+                        .parse::<f32>()
+                        .unwrap_or(0.0);
+                    let z = parts[4]
+                        .trim_start_matches("z=")
+                        .parse::<f32>()
+                        .unwrap_or(0.0);
 
-                                ..default()
-                            },
-                            OtherPlayer {
-                                username: username.clone(),
-                            },
-                        ))
-                        .id();
-                    let x =username.clone();
-                    other_players.players.insert(username, entity);
-                    other_players.positions.insert(x, (position, position)); // Position actuelle et cible identiques au départ
+                    if let Some(&entity) = other_players.players.get(&username) {
+                        if let Ok((mut transform, _)) = player_entities.get_mut(entity) {
+                            transform.translation = Vec3::new(x, 0.0, z);
+                            transform.rotation = Quat::from_rotation_y(rotation);
+                        }
+                    }
                 }
             }
         }
     }
 }
-
-// Système de tir
-pub fn shooting_system(
-    mut commands: Commands,
-    keyboard: Res<Input<KeyCode>>,
-    weapon_query: Query<&Children, With<PlayerModel>>,
-    muzzle_query: Query<&GlobalTransform, With<WeaponMuzzle>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    if keyboard.just_pressed(KeyCode::Space) {
-        // Récupérer l'arme du joueur
-        for children in weapon_query.iter() {
-            for &child in children.iter() {
-                // Récupérer le marqueur (WeaponMuzzle)
-                if let Ok(muzzle_transform) = muzzle_query.get(child) {
-                    // Spawner le projectile à la position du marqueur
-                    commands.spawn((
-                        PbrBundle {
-                            mesh: meshes.add(Mesh::from(shape::UVSphere {
-                                radius: 0.1,
-                                ..default()
-                            })),
-                            material: materials.add(StandardMaterial {
-                                base_color: Color::YELLOW,
-                                emissive: Color::rgb_linear(5.0, 5.0, 0.0),
-                                ..default()
-                            }),
-                            transform: Transform::from_translation(muzzle_transform.translation()),
-                            ..default()
-                        },
-                        Bullet {
-                            speed: 20.0,
-                            lifetime: Timer::from_seconds(1.0, TimerMode::Once),
-                        },
-                        NotShadowCaster,
-                    ));
-
-                    // Spawner le flash de tir
-                    commands.spawn((
-                        PbrBundle {
-                            mesh: meshes.add(Mesh::from(shape::UVSphere {
-                                radius: 0.2,
-                                ..default()
-                            })),
-                            material: materials.add(StandardMaterial {
-                                base_color: Color::ORANGE,
-                                emissive: Color::rgb_linear(10.0, 5.0, 0.0),
-                                alpha_mode: AlphaMode::Blend,
-                                ..default()
-                            }),
-                            transform: Transform::from_translation(muzzle_transform.translation()),
-                            ..default()
-                        },
-                        MuzzleFlash {
-                            lifetime: Timer::from_seconds(0.1, TimerMode::Once),
-                        },
-                        NotShadowCaster,
-                    ));
-                }
-            }
-        }
-    }
-}
-
-// Système de mise à jour des projectiles
-pub fn update_bullets(
-    mut commands: Commands,
-    mut bullets: Query<(Entity, &mut Transform, &mut Bullet)>,
-    time: Res<Time>,
-) {
-    for (entity, mut transform, mut bullet) in bullets.iter_mut() {
-        // Déplacer le projectile dans la direction de l'arme
-        let forward = transform.forward();
-        transform.translation += forward * bullet.speed * time.delta_seconds();
-
-        // Détruire le projectile après un certain temps
-        bullet.lifetime.tick(time.delta());
-        if bullet.lifetime.finished() {
-            commands.entity(entity).despawn();
-        }
-    }
-}
-// Système de mise à jour des effets de flash
-pub fn update_muzzle_flash(
-    mut commands: Commands,
-    mut flashes: Query<(Entity, &mut Transform, &mut MuzzleFlash)>,
-    time: Res<Time>,
-) {
-    for (entity, mut transform, mut flash) in flashes.iter_mut() {
-        flash.lifetime.tick(time.delta());
-        if flash.lifetime.finished() {
-            commands.entity(entity).despawn();
-        } else {
-            let scale = 1.0 - flash.lifetime.percent();
-            transform.scale = Vec3::splat(scale);
-        }
-    }
-}
-
-#[derive(Component)]
-pub struct WeaponMuzzle; // Marqueur pour le point de spawn des projectiles
 
 pub fn setup_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
     let weapon_handle: Handle<Scene> = asset_server.load("armes.glb#Scene0");
@@ -286,7 +166,7 @@ pub fn setup_maze(
     player_assets: Res<PlayerAssets>,
 ) {
     const CELL_SIZE: f32 = 5.0;
-    const WALL_HEIGHT: f32 = 5.0;
+    const WALL_HEIGHT: f32 = 3.0;
 
     commands.insert_resource(ClearColor(Color::rgb(0.4, 0.7, 1.0)));
 
@@ -320,9 +200,14 @@ pub fn setup_maze(
         ..default()
     });
 
-    let maze_data = crate::maze::labyrinth();
+    let maze_data: Vec<Vec<i32>> = crate::maze::labyrinth().iter().map(|row| row.iter().map(|&cell| cell as i32).collect()).collect();
     let grid_width = maze_data[0].len();
     let grid_height = maze_data.len();
+        // Initialiser les points de spawn
+        let spawn_points = find_valid_spawn_points(&maze_data);
+        commands.insert_resource(SpawnPoints {
+            positions: spawn_points.clone(),
+        });
 
     let floor_size = CELL_SIZE * grid_width as f32;
     commands.spawn(PbrBundle {
@@ -337,38 +222,40 @@ pub fn setup_maze(
         ..default()
     });
 
-    'outer: for (y, row) in maze_data.iter().enumerate() {
-        for (x, &cell) in row.iter().enumerate() {
-            if cell == 2 {
-                let spawn_x = (x as f32 - grid_width as f32 / 2.0) * CELL_SIZE;
-                let spawn_z = (y as f32 - grid_height as f32 / 2.0) * CELL_SIZE;
-    
-        commands.spawn((
-        Camera3dBundle {
-            transform: Transform::from_xyz(spawn_x, 1.5, spawn_z),
-            ..default()
-        },
-        Player,
-    ));
+    let mut rng = rand::thread_rng();
+    if let Some(spawn_point) = spawn_points.choose(&mut rng) {
+                commands.spawn((
+                    Camera3dBundle {
+                        transform: Transform::from_xyz(spawn_point.x, 1.5, spawn_point.y),
+                        ..default()
+                    },
+                    Player, // Composant Player
+                    Gun {
+                        // Composant Gun
+                        fire_rate: Timer::from_seconds(0.1, TimerMode::Repeating), // Exemple de cadence de tir
+                        bullet_speed: 20.0, // Exemple de vitesse de balle
+                    },
+                ));
 
-    commands.spawn((
-        SceneBundle {
-            scene: player_assets.weapon_handle.clone(), // Utiliser le modèle d'arme
-            transform: Transform::from_xyz(spawn_x, 1.0, spawn_z).with_scale(Vec3::splat(0.06)),
-            ..default()
-        },
-        PlayerModel,
-    ))
-    .with_children(|parent| {
-        parent.spawn((
-            TransformBundle::from(Transform::from_xyz(0.0, 0.0, 1.0)),
-            WeaponMuzzle,
-        ));
-    });
-    break 'outer;
-}
-        }
-    }
+                commands
+                    .spawn((
+                        SceneBundle {
+                            scene: player_assets.weapon_handle.clone(),
+                            transform: Transform::from_xyz(spawn_point.x, 1.0, spawn_point.y)
+                                .with_scale(Vec3::splat(0.06)),
+                            ..default()
+                        },
+                        PlayerModel,
+                    ))
+                    .with_children(|parent| {
+                        // Ajouter un marqueur pour le canon
+                        parent.spawn((
+                            TransformBundle::from(Transform::from_xyz(0.0, 0.0, 1.0)), // Ajustez ce décalage
+                            WeaponMuzzle, // Composant marqueur
+                        ));
+                    });
+                
+            }
 
     let mut wall_count = 0;
 
@@ -506,17 +393,56 @@ pub fn toggle_cursor_lock(keyboard_input: Res<Input<KeyCode>>, mut windows: Quer
     }
 }
 
-
 pub fn interpolate_player_positions(
     mut player_entities: Query<(&mut Transform, &OtherPlayer)>,
     other_players: Res<OtherPlayers>,
     time: Res<Time>,
 ) {
     for (mut transform, other_player) in player_entities.iter_mut() {
-        if let Some((current_position, target_position)) = other_players.positions.get(&other_player.username) {
+        if let Some((current_position, target_position)) =
+            other_players.positions.get(&other_player.username)
+        {
             // Interpoler la position actuelle vers la position cible
             let lerp_factor = 5.0 * time.delta_seconds(); // Ajustez ce facteur pour contrôler la vitesse d'interpolation
             transform.translation = current_position.lerp(*target_position, lerp_factor);
         }
     }
+}
+
+#[derive(Component)]
+pub struct Health {
+    pub value: i32,
+}
+
+pub fn check_player_death(
+    mut commands: Commands,
+    player_query: Query<(Entity, &Health), With<OtherPlayer>>,
+) {
+    for (entity, health) in player_query.iter() {
+        if health.value <= 0 {
+            commands.entity(entity).despawn_recursive(); // Retirer le joueur du jeu
+            println!("Player died!");
+        }
+    }
+}
+
+
+
+
+fn find_valid_spawn_points(maze_data: &Vec<Vec<i32>>) -> Vec<Vec2> {
+    let mut spawn_points = Vec::new();
+    let grid_width = maze_data[0].len();
+    let grid_height = maze_data.len();
+    const CELL_SIZE: f32 = 5.0;
+
+    for y in 0..grid_height {
+        for x in 0..grid_width {
+            if maze_data[y][x] == 0 {  // Si c'est un espace vide
+                let spawn_x = (x as f32 - grid_width as f32 / 2.0) * CELL_SIZE;
+                let spawn_z = (y as f32 - grid_height as f32 / 2.0) * CELL_SIZE;
+                spawn_points.push(Vec2::new(spawn_x, spawn_z));
+            }
+        }
+    }
+    spawn_points
 }
