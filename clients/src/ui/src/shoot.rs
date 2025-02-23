@@ -9,6 +9,11 @@ use std::time::Duration;
 use crate::maps::*;
 use crate::window::*;
 
+
+#[derive(Component)]
+pub struct GameOverMessage {
+    pub timer: Timer,
+}
 #[derive(Component)]
 pub struct Bullet {
     pub speed: f32,
@@ -33,16 +38,18 @@ pub fn setup_bullet_assets(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    // Utiliser une sphère au lieu d'une capsule pour simplifier
     let bullet_mesh = meshes.add(Mesh::from(shape::UVSphere {
         radius: 0.3,
-        sectors: 8,
-        stacks: 8,
+        sectors: 16,  // Augmenter pour plus de détail
+        stacks: 16,   // Augmenter pour plus de détail
     }));
 
     let bullet_material = materials.add(StandardMaterial {
         base_color: Color::YELLOW,
-        emissive: Color::rgba_linear(1.0, 1.0, 0.0, 0.5),
+        emissive: Color::rgba_linear(1.0, 1.0, 0.0, 1.0),  // Augmenter l'intensité
+        metallic: 0.8,                                      // Ajouter un effet métallique
+        reflectance: 0.5,                                   // Ajouter des reflets
+        perceptual_roughness: 0.2,                         // Rendre plus brillant
         ..default()
     });
 
@@ -149,72 +156,70 @@ pub fn shooting_system(
 pub fn update_bullets(
     mut commands: Commands,
     time: Res<Time>,
-    mut bullet_query: Query<(Entity, &mut Transform, &mut Bullet), Without<OtherPlayer>>,
+    mut bullet_query: Query<(Entity, &mut Transform, &mut Bullet)>,
+    mut player_query: Query<(&mut Health, &Transform, &OtherPlayer), Without<Bullet>>,
     wall_query: Query<&Wall>,
-    mut player_query: Query<(&mut Health, &Transform, &OtherPlayer), With<OtherPlayer>>,
     network: Res<NetworkResource>,
 ) {
-    for (entity, mut transform, mut bullet) in bullet_query.iter_mut() {
+    for (bullet_entity, mut bullet_transform, mut bullet) in bullet_query.iter_mut() {
         bullet.lifetime.tick(time.delta());
 
         if bullet.lifetime.finished() {
-            commands.entity(entity).despawn();
+            commands.entity(bullet_entity).despawn();
             continue;
         }
 
-        let movement = transform.forward() * bullet.speed * time.delta_seconds();
-        let new_position = transform.translation + movement;
+        let movement = bullet_transform.forward() * bullet.speed * time.delta_seconds();
+        let new_position = bullet_transform.translation + movement;
 
-        let mut collision = false;
+        println!("Bullet position: {:?}", new_position); // Debug avec println! au lieu de info!
 
-        // Vérifier les collisions avec les murs
-        for wall in wall_query.iter() {
-            let wall_min = wall.position - (wall.size / 2.0);
-            let wall_max = wall.position + (wall.size / 2.0);
+        let mut hit_something = false;
 
-            if new_position.x > wall_min.x
-                && new_position.x < wall_max.x
-                && new_position.y > wall_min.y
-                && new_position.y < wall_max.y
-                && new_position.z > wall_min.z
-                && new_position.z < wall_max.z
-            {
-                collision = true;
-                break;
-            }
-        }
-
-        // Vérifier les collisions avec les joueurs
+        // Vérifier d'abord les collisions avec les joueurs avec une hitbox plus grande
         for (mut health, player_transform, other_player) in player_query.iter_mut() {
-            let player_min = player_transform.translation - Vec3::new(0.5, 1.0, 0.5);
-            let player_max = player_transform.translation + Vec3::new(0.5, 1.0, 0.5);
+            let player_hitbox = Vec3::new(2.0, 3.0, 2.0); // Hitbox plus grande pour faciliter les touches
+            let player_min = player_transform.translation - (player_hitbox / 2.0);
+            let player_max = player_transform.translation + (player_hitbox / 2.0);
 
-            if new_position.x > player_min.x
-                && new_position.x < player_max.x
-                && new_position.y > player_min.y
-                && new_position.y < player_max.y
-                && new_position.z > player_min.z
-                && new_position.z < player_max.z
-            {
-                health.value -= 25; // Réduire la santé du joueur - dégâts augmentés pour tuer plus rapidement
-                collision = true;
-                
-                // Si la santé atteint zéro, envoyer un message de mort au serveur
+            println!("Checking player: {} at position: {:?}", other_player.username, player_transform.translation);
+
+            if is_point_in_box(new_position, player_min, player_max) {
+                println!("🎯 Hit player: {} ! Current health: {}", other_player.username, health.value);
+                health.value -= 25;
+                hit_something = true;
+
                 if health.value <= 0 {
+                    println!("💀 Player {} has been eliminated!", other_player.username);
                     let death_message = format!("DEATH {}", other_player.username);
                     if let Err(e) = network.socket.try_send_to(death_message.as_bytes(), network.server_addr) {
                         eprintln!("Erreur envoi message de mort: {}", e);
                     }
                 }
-                
                 break;
             }
         }
 
-        if collision {
-            commands.entity(entity).despawn();
+        // Vérifier les murs seulement si on n'a pas touché de joueur
+        if !hit_something {
+            for wall in wall_query.iter() {
+                // Réduire la marge des murs pour une détection plus précise
+                let wall_margin = Vec3::new(0.05, 0.05, 0.05);
+                let wall_min = wall.position - (wall.size / 2.0) - wall_margin;
+                let wall_max = wall.position + (wall.size / 2.0) + wall_margin;
+
+                if is_point_in_box(new_position, wall_min, wall_max) {
+                    println!("🧱 Bullet hit wall at position: {:?}", new_position);
+                    hit_something = true;
+                    break;
+                }
+            }
+        }
+
+        if hit_something {
+            commands.entity(bullet_entity).despawn();
         } else {
-            transform.translation = new_position;
+            bullet_transform.translation = new_position;
         }
     }
 }
@@ -326,14 +331,6 @@ pub fn update_health_ui(
         }
     }
 }
-
-
-// Ajouter une nouvelle structure pour le message Game Over
-#[derive(Component)]
-pub struct GameOverMessage {
-    pub timer: Timer,
-}
-
 // Système modifié pour la gestion de la mort des joueurs
 pub fn check_player_death(
     mut commands: Commands,
@@ -570,4 +567,13 @@ pub fn handle_respawn(
             }
         }
     }
+}
+
+
+// Modifier la fonction is_point_in_box pour être plus précise
+fn is_point_in_box(point: Vec3, min: Vec3, max: Vec3) -> bool {
+    // Supprimons la marge qui cause des problèmes
+    point.x >= min.x && point.x <= max.x &&
+    point.y >= min.y && point.y <= max.y &&
+    point.z >= min.z && point.z <= max.z
 }
