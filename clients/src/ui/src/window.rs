@@ -72,6 +72,9 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 receive_shots,
                 interpolate_bullets,
                 check_player_death,
+                
+               // handle_death_players, 
+                //update_death_players,
                 check_own_death, // Nouveau système pour vérifier la mort du joueur local
                 handle_respawn,
                 update_health_ui,
@@ -80,6 +83,12 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 handle_return_to_menu_button, // Nouveau système pour le bouton de retour au menu
             )
                 .run_if(in_state(GameState::Game)),
+        ).add_systems(
+            Update,
+            (
+                handle_death_players.run_if(in_state(GameState::Game)),
+                // Add other systems here, each with their own `.run_if` if needed
+            )
         )
         .add_systems(Update, draw_minimap_walls.run_if(in_state(GameState::Game)))
         .run();
@@ -274,6 +283,7 @@ pub fn check_player_death(
     game_state: ResMut<NextState<GameState>>,
     asset_server: Res<AssetServer>,
     network: Res<NetworkResource>,
+    
 ) {
     let _ = game_state;
     for (entity, health, other_player) in player_query.iter() {
@@ -282,7 +292,7 @@ pub fn check_player_death(
             let killed_player_name = &other_player.username;
 
             // Envoyer un message au serveur pour informer de la mort du joueur
-            let death_message = format!("PLAYER_KILLED {}", killed_player_name);
+            let death_message = format!("DEATH {}", killed_player_name);
             if let Err(e) = network
                 .socket
                 .try_send_to(death_message.as_bytes(), network.server_addr)

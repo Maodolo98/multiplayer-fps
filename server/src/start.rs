@@ -25,7 +25,7 @@ pub async fn run() {
             .expect("Failed to receive data");
 
         let received = String::from_utf8_lossy(&buffer[..size]).to_string();
-        println!("Received '{}' from {}", received, addr);
+        //println!("Received '{}' from {}", received, addr);
 
         // Cloner les références pour les tâches asynchrones
         let socket = Arc::clone(&socket);
@@ -52,7 +52,8 @@ async fn process_message(
         msg if msg.starts_with("SHOT") => handle_shot(socket, clients, msg, addr).await?,
         msg if msg.starts_with("DEATH") => handle_death(socket, clients, msg).await?,
         msg if msg.starts_with("RESPAWN") => handle_respawn(socket, clients, msg, addr).await?,
-
+      //  msg if msg.starts_with("PLAYER_KILLED") => handle_Death(socket, clients, msg, addr).await?,
+ 
 
         _ => {
             let error_message = "Error: Unknown message type";
@@ -200,7 +201,7 @@ async fn handle_death(
         
         // Diffuser le message de mort à tous les autres joueurs
         if let Some(sender_addr) = client_addr {
-            let death_notification = format!("DEATH {}", username);
+            let death_notification = format!("DEATH_PLAYERS {}", username);
             
             for (_, client_addr) in clients_guard.iter() {
                 if client_addr != &sender_addr {
