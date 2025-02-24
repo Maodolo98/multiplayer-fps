@@ -45,7 +45,15 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
         )
         .add_systems(
             OnEnter(GameState::Game),
-            (cleanup_menu, setup_maze, setup_minimap, setup_fps_text,setup_player_gun, setup_player,setup_username_ui),
+            (
+                cleanup_menu,
+                setup_maze,
+                setup_minimap,
+                setup_fps_text,
+                setup_player_gun,
+                setup_player,
+                setup_username_ui,
+            ),
         )
         .add_systems(
             Update,
@@ -64,7 +72,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 receive_shots,
                 interpolate_bullets,
                 check_player_death,
-                check_own_death,          // Nouveau système pour vérifier la mort du joueur local
+                check_own_death, // Nouveau système pour vérifier la mort du joueur local
                 handle_respawn,
                 update_health_ui,
                 update_game_over_messages, // Nouveau système pour les messages temporaires
@@ -259,23 +267,37 @@ fn handle_quit_button(
         }
     }
 }
-
+//**************************** */
 pub fn check_player_death(
     mut commands: Commands,
-    player_query: Query<(Entity, &Health), With<OtherPlayer>>, // Vérifier les adversaires
+    player_query: Query<(Entity, &Health, &OtherPlayer)>, // Utiliser OtherPlayer directement
     game_state: ResMut<NextState<GameState>>,
     asset_server: Res<AssetServer>,
+    network: Res<NetworkResource>,
 ) {
     let _ = game_state;
-    for (entity, health) in player_query.iter() {
+    for (entity, health, other_player) in player_query.iter() {
         if health.value <= 0 {
-            commands.entity(entity).despawn_recursive(); // Retirer l'adversaire du jeu
-            println!("Adversaire mort!");
+            // Récupérer le nom du joueur tué depuis OtherPlayer
+            let killed_player_name = &other_player.username;
+
+            // Envoyer un message au serveur pour informer de la mort du joueur
+            let death_message = format!("PLAYER_KILLED {}", killed_player_name);
+            if let Err(e) = network
+                .socket
+                .try_send_to(death_message.as_bytes(), network.server_addr)
+            {
+                eprintln!("Erreur lors de l'envoi du message PLAYER_KILLED: {}", e);
+            }
+
+            // Retirer l'adversaire du jeu
+            commands.entity(entity).despawn_recursive();
+            println!("Adversaire mort: {}", killed_player_name);
 
             // Afficher un message "Adversaire mort" (optionnel)
             commands.spawn(
                 TextBundle::from_section(
-                    "Adversaire mort!",
+                    format!("Adversaire mort: {}", killed_player_name),
                     TextStyle {
                         font: asset_server.load("fonts/FiraSans-Bold.ttf"),
                         font_size: 60.0,
@@ -301,7 +323,8 @@ pub fn update_username_ui(
     mut username_text_query: Query<&mut Text, With<UsernameText>>,
 ) {
     if let Ok(mut text) = username_text_query.get_single_mut() {
-        text.sections[0].value = format!("Joueur: {}", network.username.to_uppercase()); // Met à jour le texte
+        text.sections[0].value = format!("Joueur: {}", network.username.to_uppercase());
+        // Met à jour le texte
     }
 }
 
@@ -310,10 +333,10 @@ pub fn setup_username_ui(
     asset_server: Res<AssetServer>,
     network: Res<NetworkResource>,
 ) {
-    commands.spawn((
-        NodeBundle {
+    commands
+        .spawn((NodeBundle {
             style: Style {
-                top : Val::Px(10.0),
+                top: Val::Px(10.0),
                 position_type: PositionType::Absolute,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
@@ -321,18 +344,18 @@ pub fn setup_username_ui(
                 ..default()
             },
             ..default()
-        },
-    )).with_children(|parent| {
-        parent.spawn((
-            TextBundle::from_section(
-                format!("Joueur: {}", network.username),
-                TextStyle {
-                    font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                    font_size: 24.0,
-                    color: Color::WHITE,
-                },
-            ),
-            UsernameText,
-        ));
-    });
+        },))
+        .with_children(|parent| {
+            parent.spawn((
+                TextBundle::from_section(
+                    format!("Joueur: {}", network.username),
+                    TextStyle {
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 24.0,
+                        color: Color::WHITE,
+                    },
+                ),
+                UsernameText,
+            ));
+        });
 }
