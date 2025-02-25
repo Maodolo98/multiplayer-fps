@@ -63,7 +63,10 @@ pub fn send_player_position(
 
 use std::collections::HashMap;
 
-use crate::{shoot::{DeathScreen, Gun, RespawnText}, window::GameState};
+use crate::{
+    shoot::{DeathScreen, Gun, RespawnText},
+    window::GameState,
+};
 
 #[derive(Resource, Default)]
 pub struct OtherPlayers {
@@ -105,6 +108,24 @@ pub fn receive_player_positions(
 
                 // Afficher un écran de game over
                 show_game_over_screen();
+            }
+        } else if message.starts_with("DEATH_PLAYERS") {
+            // Traiter le message DEATH_PLAYERS
+            let parts: Vec<&str> = message.split_whitespace().collect();
+            if parts.len() == 2 {
+                let dead_player_username = parts[1];
+
+                if let Some(entity) = other_players.players.remove(dead_player_username) {
+                    commands.entity(entity).despawn_recursive();
+                    println!("Joueur mort supprimé: {}", dead_player_username);
+
+                    // Supprimer également la position du joueur mort
+                    other_players.positions.remove(dead_player_username);
+                } else {
+                    println!("Joueur mort non trouvé: {}", dead_player_username);
+                }
+            } else {
+                eprintln!("Format de message DEATH invalide: {}", message);
             }
         } else if message.starts_with("POSITION") {
             // Traiter le message POSITION
@@ -168,29 +189,9 @@ pub fn receive_player_positions(
                     }
                 }
             }
-        } else if message.starts_with("DEATH_PLAYERS") {
-            // Traiter le message DEATH_PLAYERS
-            let parts: Vec<&str> = message.split_whitespace().collect();
-            if parts.len() == 2 {
-                let dead_player_username = parts[1];
-
-                if let Some(entity) = other_players.players.remove(dead_player_username) {
-                    commands.entity(entity).despawn_recursive();
-                    println!("Joueur mort supprimé: {}", dead_player_username);
-
-                    // Supprimer également la position du joueur mort
-                    other_players.positions.remove(dead_player_username);
-                } else {
-                    println!("Joueur mort non trouvé: {}", dead_player_username);
-                }
-            } else {
-                eprintln!("Format de message DEATH invalide: {}", message);
-            }
         }
     }
 }
-
-
 
 pub fn disable_game_interface(
     mut commands: Commands,
@@ -201,46 +202,47 @@ pub fn disable_game_interface(
     println!("Game interface disabled.");
 
     // Afficher l'écran de mort
-    commands.spawn((
-        NodeBundle {
-            style: Style {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                position_type: PositionType::Absolute,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_direction: FlexDirection::Column,
+    commands
+        .spawn((
+            NodeBundle {
+                style: Style {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    position_type: PositionType::Absolute,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+                background_color: Color::rgba(0.0, 0.0, 0.0, 0.8).into(),
                 ..default()
             },
-            background_color: Color::rgba(0.0, 0.0, 0.0, 0.8).into(),
-            ..default()
-        },
-        DeathScreen, // Marquer cet élément comme écran de mort
-    ))
-    .with_children(|parent| {
-        // Ajouter le texte "VOUS ÊTES MORT"
-        parent.spawn(TextBundle::from_section(
-            "VOUS ÊTES MORT",
-            TextStyle {
-                font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                font_size: 120.0,
-                color: Color::RED,
-            },
-        ));
-
-        // Ajouter le texte "Réapparition dans 5 secondes..."
-        parent.spawn((
-            TextBundle::from_section(
-                "Réapparition dans 5 secondes...",
+            DeathScreen, // Marquer cet élément comme écran de mort
+        ))
+        .with_children(|parent| {
+            // Ajouter le texte "VOUS ÊTES MORT"
+            parent.spawn(TextBundle::from_section(
+                "GAME OVER",
                 TextStyle {
                     font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                    font_size: 40.0,
-                    color: Color::WHITE,
+                    font_size: 120.0,
+                    color: Color::RED,
                 },
-            ),
-            RespawnText, // Marquer ce texte comme texte de réapparition
-        ));
-    });
+            ));
+
+            // Ajouter le texte "Réapparition dans 5 secondes..."
+            parent.spawn((
+                TextBundle::from_section(
+                    "Réapparition dans 5 secondes...",
+                    TextStyle {
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 40.0,
+                        color: Color::WHITE,
+                    },
+                ),
+                RespawnText, // Marquer ce texte comme texte de réapparition
+            ));
+        });
 
     // Libérer le curseur
     if let Ok(mut window) = windows.get_single_mut() {
