@@ -88,8 +88,6 @@ pub fn receive_player_positions(
     mut player_entities: Query<(&mut Transform, &OtherPlayer)>,
     player_assets: Res<PlayerAssets>,
     spawn_points: Res<SpawnPoints>,
-    asset_server: Res<AssetServer>, // Ajouter cette ligne
-    windows: Query<&mut Window>,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
     let mut buffer = [0; 4096];

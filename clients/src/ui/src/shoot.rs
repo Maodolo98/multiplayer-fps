@@ -1,6 +1,5 @@
 // multiplayer_fps/clients/src/ui/shoot.rs
 
-use bevy::ecs::entity;
 use bevy::prelude::*;
 use bevy::window::CursorGrabMode;
 use rand::seq::SliceRandom;
@@ -410,18 +409,7 @@ pub fn check_own_death(
                         color: Color::RED,
                     },
                 ));
-                
-                parent.spawn(TextBundle::from_section(
-                    "Réapparition dans 5 secondes...",
-                    TextStyle {
-                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                        font_size: 40.0,
-                        color: Color::WHITE,
-                    },
-                ))
-                .insert(RespawnText);
             });
-
             // Libérer le curseur
             let mut window = windows.single_mut();
             window.cursor.grab_mode = CursorGrabMode::None;
