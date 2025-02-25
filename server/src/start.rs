@@ -183,7 +183,6 @@ async fn handle_shot(
     
     Ok(())
 }
-
 async fn handle_death(
     socket: &Arc<UdpSocket>,
     clients: &Clients,
@@ -192,20 +191,23 @@ async fn handle_death(
     if let Some(username) = message.split_whitespace().nth(1) {
         let mut clients_guard = clients.write().await;
         
-        // Sauvegarder l'adresse avant de supprimer le client
-        let client_addr = clients_guard.get(username).cloned();
-        
-        // Supprimer le client
-        clients_guard.remove(username);
-        println!("Player {} has died and been removed from the game.", username);
-        
-        // Diffuser le message de mort à tous les autres joueurs
-        if let Some(sender_addr) = client_addr {
-            let death_notification = format!("DEATH_PLAYERS {}", username);
+        // Récupérer l'adresse du client tué
+        if let Some(client_addr) = clients_guard.get(username).cloned() {
+            // Envoyer un message GAME_OVER au client tué
+            let game_over_message = format!("GAME_OVER {}", username);
+            if let Err(e) = socket.send_to(game_over_message.as_bytes(), client_addr).await {
+                eprintln!("Erreur lors de l'envoi du message GAME_OVER: {}", e);
+            }
             
-            for (_, client_addr) in clients_guard.iter() {
-                if client_addr != &sender_addr {
-                    if let Err(e) = socket.send_to(death_notification.as_bytes(), client_addr).await {
+            // Supprimer le client de la liste des joueurs actifs
+            clients_guard.remove(username);
+            println!("Player {} has died and been removed from the game.", username);
+            
+            // Informer les autres joueurs de la mort
+            let death_notification = format!("DEATH_PLAYERS {}", username);
+            for (_, other_client_addr) in clients_guard.iter() {
+                if other_client_addr != &client_addr {
+                    if let Err(e) = socket.send_to(death_notification.as_bytes(), other_client_addr).await {
                         eprintln!("Erreur lors de l'envoi de la notification de mort: {}", e);
                     }
                 }
@@ -214,7 +216,6 @@ async fn handle_death(
     }
     Ok(())
 }
-
 async fn handle_respawn(
     socket: &Arc<UdpSocket>,
     clients: &Clients,

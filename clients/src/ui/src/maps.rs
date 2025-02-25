@@ -1,6 +1,6 @@
 // multiplayer_fps/clients/src/ui/maps.rs
 
-use bevy::{input::mouse::MouseMotion, prelude::*};
+use bevy::{input::mouse::MouseMotion, prelude::*, window::CursorGrabMode};
 use rand::seq::SliceRandom;
 use std::{net::SocketAddr, sync::Arc};
 use tokio::net::UdpSocket;
@@ -63,7 +63,7 @@ pub fn send_player_position(
 
 use std::collections::HashMap;
 
-use crate::shoot::Gun;
+use crate::{shoot::{DeathScreen, Gun, RespawnText}, window::GameState};
 
 #[derive(Resource, Default)]
 pub struct OtherPlayers {
@@ -76,6 +76,8 @@ pub struct OtherPlayer {
     pub username: String,
 }
 
+// Composant pour marquer l'écran de mort
+
 pub fn receive_player_positions(
     mut commands: Commands,
     network: Res<NetworkResource>,
@@ -83,20 +85,36 @@ pub fn receive_player_positions(
     mut player_entities: Query<(&mut Transform, &OtherPlayer)>,
     player_assets: Res<PlayerAssets>,
     spawn_points: Res<SpawnPoints>,
+    asset_server: Res<AssetServer>, // Ajouter cette ligne
+    windows: Query<&mut Window>,
+    mut next_state: ResMut<NextState<GameState>>,
 ) {
-    let mut buffer = [0; 1024];
+    let mut buffer = [0; 4096];
 
-    if let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
+    // Traiter tous les messages disponibles
+    while let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
         let message = String::from_utf8_lossy(&buffer[..size]).to_string();
+        //println!("ggggggggggggggg {}", message);
+        if message.starts_with("GAME_OVER") {
+            // Traiter le message GAME_OVER
+            if let Some(username) = message.split_whitespace().nth(1) {
+                println!("Game Over! You have been killed. {}", username);
 
-        if message.starts_with("POSITION") {
+                // Arrêter l'interface de jeu
+                next_state.set(GameState::GameOver);
+
+                // Afficher un écran de game over
+                show_game_over_screen();
+            }
+        } else if message.starts_with("POSITION") {
+            // Traiter le message POSITION
             let parts: Vec<&str> = message.split_whitespace().collect();
 
             if parts.len() >= 6 {
                 let username = parts[1].to_string();
 
                 if username == network.username {
-                    return;
+                    continue; // Ignorer les messages du joueur local
                 }
 
                 let rotation = parts[5]
@@ -150,10 +168,8 @@ pub fn receive_player_positions(
                     }
                 }
             }
-        }
-
-        if message.starts_with("DEATH_PLAYERS") {
-            println!("notification death reçcu");
+        } else if message.starts_with("DEATH_PLAYERS") {
+            // Traiter le message DEATH_PLAYERS
             let parts: Vec<&str> = message.split_whitespace().collect();
             if parts.len() == 2 {
                 let dead_player_username = parts[1];
@@ -172,6 +188,70 @@ pub fn receive_player_positions(
             }
         }
     }
+}
+
+
+
+pub fn disable_game_interface(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut windows: Query<&mut Window>,
+) {
+    // Désactiver les contrôles du joueur
+    println!("Game interface disabled.");
+
+    // Afficher l'écran de mort
+    commands.spawn((
+        NodeBundle {
+            style: Style {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                position_type: PositionType::Absolute,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            background_color: Color::rgba(0.0, 0.0, 0.0, 0.8).into(),
+            ..default()
+        },
+        DeathScreen, // Marquer cet élément comme écran de mort
+    ))
+    .with_children(|parent| {
+        // Ajouter le texte "VOUS ÊTES MORT"
+        parent.spawn(TextBundle::from_section(
+            "VOUS ÊTES MORT",
+            TextStyle {
+                font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                font_size: 120.0,
+                color: Color::RED,
+            },
+        ));
+
+        // Ajouter le texte "Réapparition dans 5 secondes..."
+        parent.spawn((
+            TextBundle::from_section(
+                "Réapparition dans 5 secondes...",
+                TextStyle {
+                    font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                    font_size: 40.0,
+                    color: Color::WHITE,
+                },
+            ),
+            RespawnText, // Marquer ce texte comme texte de réapparition
+        ));
+    });
+
+    // Libérer le curseur
+    if let Ok(mut window) = windows.get_single_mut() {
+        window.cursor.grab_mode = CursorGrabMode::None;
+        window.cursor.visible = true;
+    }
+}
+
+fn show_game_over_screen() {
+    // Afficher un écran de game over
+    println!("Displaying game over screen...");
 }
 
 pub fn setup_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
@@ -548,7 +628,6 @@ fn find_valid_spawn_points(maze_data: &Vec<Vec<i32>>) -> Vec<Vec2> {
     }
     spawn_points
 }
-
 
 pub fn handle_death_players(
     mut commands: Commands,
