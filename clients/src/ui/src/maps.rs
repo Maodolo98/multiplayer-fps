@@ -64,7 +64,7 @@ pub fn send_player_position(
 use std::collections::HashMap;
 
 use crate::{
-    shoot::{DeathScreen, Gun, RespawnText},
+    shoot::{DeathScreen, Gun},
     window::GameState,
 };
 
@@ -226,19 +226,6 @@ pub fn disable_game_interface(
                     font_size: 120.0,
                     color: Color::RED,
                 },
-            ));
-
-            // Ajouter le texte "Réapparition dans 5 secondes..."
-            parent.spawn((
-                TextBundle::from_section(
-                    "Réapparition dans 5 secondes...",
-                    TextStyle {
-                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                        font_size: 40.0,
-                        color: Color::WHITE,
-                    },
-                ),
-                RespawnText, // Marquer ce texte comme texte de réapparition
             ));
         });
 

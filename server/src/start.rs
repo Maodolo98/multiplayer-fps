@@ -9,8 +9,8 @@ use tokio::time::sleep;
 
 type Clients = Arc<RwLock<HashMap<String, std::net::SocketAddr>>>;
 
-const PLAYERS_TO_START: usize = 1; // Nombre minimum de joueurs requis
-const WAITING_ROOM_TIMEOUT: u64 = 5; // Temps maximum d'attente en secondes
+const PLAYERS_TO_START: usize = 2; // Nombre minimum de joueurs requis
+const WAITING_ROOM_TIMEOUT: u64 = 1; // Temps maximum d'attente en secondes
 
 pub async fn run() {
     let socket = Arc::new(

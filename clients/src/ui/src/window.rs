@@ -19,6 +19,11 @@ struct MenuCamera;
 #[derive(Component)]
 struct QuitButton;
 
+#[derive(Component)]
+pub struct DeathMessage {
+    timer: Timer,
+}
+
 #[derive(States, Default, Debug, Clone, Eq, PartialEq, Hash)]
 pub enum GameState {
     #[default]
@@ -89,8 +94,6 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
         .add_systems(Update, draw_minimap_walls.run_if(in_state(GameState::Game)))
         .run();
 }
-
-
 
 fn cleanup_menu(
     mut commands: Commands,
@@ -277,20 +280,28 @@ fn handle_quit_button(
 //**************************** */
 pub fn check_player_death(
     mut commands: Commands,
-    player_query: Query<(Entity, &Health, &OtherPlayer)>, // Utiliser OtherPlayer directement
-    game_state: ResMut<NextState<GameState>>,
+    time: Res<Time>,
+    player_query: Query<(Entity, &Health, &OtherPlayer)>,
     asset_server: Res<AssetServer>,
     network: Res<NetworkResource>,
     mut other_players: ResMut<OtherPlayers>,
+    mut message_query: Query<(Entity, &mut DeathMessage)>,
 ) {
-    let _ = game_state;
+    // Mettre à jour les messages existants et les supprimer après 5 secondes
+    for (entity, mut death_message) in &mut message_query {
+        death_message.timer.tick(time.delta());
+        if death_message.timer.finished() {
+            commands.entity(entity).despawn_recursive();
+        }
+    }
+
     for (entity, health, other_player) in player_query.iter() {
         if health.value <= 0 {
-            // Récupérer le nom du joueur tué depuis OtherPlayer
             let killed_player_name = &other_player.username;
 
-            // Envoyer un message au serveur pour informer de la mort du joueur
-            let death_message = format!("DEATH {}", killed_player_name);
+            let death_message = format!("Adversaire mort: {}", killed_player_name);
+            println!("{}", death_message);
+
             if let Err(e) = network
                 .socket
                 .try_send_to(death_message.as_bytes(), network.server_addr)
@@ -298,25 +309,17 @@ pub fn check_player_death(
                 eprintln!("Erreur lors de l'envoi du message PLAYER_KILLED: {}", e);
             }
 
-            // Retirer l'adversaire du jeu
             commands.entity(entity).despawn_recursive();
-            println!("Adversaire mort: {}", killed_player_name);
 
-            // Trouver et supprimer l'entité correspondant au joueur mort
             if let Some(entity) = other_players.players.remove(killed_player_name) {
                 commands.entity(entity).despawn_recursive();
-                // println!("Joueur mort supprimé: {}", killed_player_name);
-
-                // Supprimer également la position du joueur mort
                 other_players.positions.remove(killed_player_name);
-            } else {
-                println!("Joueur mort non trouvé: {}", killed_player_name);
             }
 
-            // Afficher un message "Adversaire mort" (optionnel)
-            commands.spawn(
+            // Créer le texte avec un Timer intégré
+            commands.spawn((
                 TextBundle::from_section(
-                    format!("Adversaire mort: {}", killed_player_name),
+                    death_message,
                     TextStyle {
                         font: asset_server.load("fonts/FiraSans-Bold.ttf"),
                         font_size: 60.0,
@@ -329,7 +332,10 @@ pub fn check_player_death(
                     left: Val::Px(200.0),
                     ..default()
                 }),
-            );
+                DeathMessage {
+                    timer: Timer::from_seconds(5.0, TimerMode::Once),
+                },
+            ));
         }
     }
 }
