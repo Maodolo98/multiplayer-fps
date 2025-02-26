@@ -299,7 +299,7 @@ pub fn check_player_death(
         if health.value <= 0 {
             let killed_player_name = &other_player.username;
 
-            let death_message = format!("Adversaire mort: {}", killed_player_name);
+            let death_message = format!("ENEMY DOWN: {}", killed_player_name);
             println!("{}", death_message);
 
             if let Err(e) = network
