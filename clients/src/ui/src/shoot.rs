@@ -1,6 +1,5 @@
 // multiplayer_fps/clients/src/ui/shoot.rs
 
-use bevy::ecs::entity;
 use bevy::prelude::*;
 use bevy::window::CursorGrabMode;
 use rand::seq::SliceRandom;
@@ -172,7 +171,7 @@ pub fn update_bullets(
         let movement = bullet_transform.forward() * bullet.speed * time.delta_seconds();
         let new_position = bullet_transform.translation + movement;
 
-        println!("Bullet position: {:?}", new_position); // Debug avec println! au lieu de info!
+        //println!("Bullet position: {:?}", new_position); // Debug avec println! au lieu de info!
 
         let mut hit_something = false;
 
@@ -182,10 +181,10 @@ pub fn update_bullets(
             let player_min = player_transform.translation - (player_hitbox / 2.0);
             let player_max = player_transform.translation + (player_hitbox / 2.0);
 
-            println!("Checking player: {} at position: {:?}", other_player.username, player_transform.translation);
+            //println!("Checking player: {} at position: {:?}", other_player.username, player_transform.translation);
 
             if is_point_in_box(new_position, player_min, player_max) {
-                println!("🎯 Hit player: {} ! Current health: {}", other_player.username, health.value);
+                //println!("🎯 Hit player: {} ! Current health: {}", other_player.username, health.value);
                 health.value -= 25;
                 hit_something = true;
 
@@ -209,7 +208,7 @@ pub fn update_bullets(
                 let wall_max = wall.position + (wall.size / 2.0) + wall_margin;
 
                 if is_point_in_box(new_position, wall_min, wall_max) {
-                    println!("🧱 Bullet hit wall at position: {:?}", new_position);
+                    //println!("🧱 Bullet hit wall at position: {:?}", new_position);
                     hit_something = true;
                     break;
                 }
@@ -410,18 +409,7 @@ pub fn check_own_death(
                         color: Color::RED,
                     },
                 ));
-                
-                parent.spawn(TextBundle::from_section(
-                    "Réapparition dans 5 secondes...",
-                    TextStyle {
-                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                        font_size: 40.0,
-                        color: Color::WHITE,
-                    },
-                ))
-                .insert(RespawnText);
             });
-
             // Libérer le curseur
             let mut window = windows.single_mut();
             window.cursor.grab_mode = CursorGrabMode::None;

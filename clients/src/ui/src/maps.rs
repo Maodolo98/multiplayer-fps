@@ -1,6 +1,6 @@
 // multiplayer_fps/clients/src/ui/maps.rs
 
-use bevy::{input::mouse::MouseMotion, prelude::*};
+use bevy::{input::mouse::MouseMotion, prelude::*, window::CursorGrabMode};
 use rand::seq::SliceRandom;
 use std::{net::SocketAddr, sync::Arc};
 use tokio::net::UdpSocket;
@@ -63,7 +63,10 @@ pub fn send_player_position(
 
 use std::collections::HashMap;
 
-use crate::shoot::Gun;
+use crate::{
+    shoot::{DeathScreen, Gun, RespawnText},
+    window::GameState,
+};
 
 #[derive(Resource, Default)]
 pub struct OtherPlayers {
@@ -76,6 +79,8 @@ pub struct OtherPlayer {
     pub username: String,
 }
 
+// Composant pour marquer l'écran de mort
+
 pub fn receive_player_positions(
     mut commands: Commands,
     network: Res<NetworkResource>,
@@ -83,20 +88,52 @@ pub fn receive_player_positions(
     mut player_entities: Query<(&mut Transform, &OtherPlayer)>,
     player_assets: Res<PlayerAssets>,
     spawn_points: Res<SpawnPoints>,
+    mut next_state: ResMut<NextState<GameState>>,
 ) {
-    let mut buffer = [0; 1024];
+    let mut buffer = [0; 4096];
 
-    if let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
+    // Traiter tous les messages disponibles
+    while let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
         let message = String::from_utf8_lossy(&buffer[..size]).to_string();
-        
-        if message.starts_with("POSITION") {
+        //println!("ggggggggggggggg {}", message);
+        if message.starts_with("GAME_OVER") {
+            // Traiter le message GAME_OVER
+            if let Some(username) = message.split_whitespace().nth(1) {
+                println!("Game Over! You have been killed. {}", username);
+
+                // Arrêter l'interface de jeu
+                next_state.set(GameState::GameOver);
+
+                // Afficher un écran de game over
+                show_game_over_screen();
+            }
+        } else if message.starts_with("DEATH_PLAYERS") {
+            // Traiter le message DEATH_PLAYERS
             let parts: Vec<&str> = message.split_whitespace().collect();
-            
+            if parts.len() == 2 {
+                let dead_player_username = parts[1];
+
+                if let Some(entity) = other_players.players.remove(dead_player_username) {
+                    commands.entity(entity).despawn_recursive();
+                    println!("Joueur mort supprimé: {}", dead_player_username);
+
+                    // Supprimer également la position du joueur mort
+                    other_players.positions.remove(dead_player_username);
+                } else {
+                    println!("Joueur mort non trouvé: {}", dead_player_username);
+                }
+            } else {
+                eprintln!("Format de message DEATH invalide: {}", message);
+            }
+        } else if message.starts_with("POSITION") {
+            // Traiter le message POSITION
+            let parts: Vec<&str> = message.split_whitespace().collect();
+
             if parts.len() >= 6 {
                 let username = parts[1].to_string();
 
                 if username == network.username {
-                    return;
+                    continue; // Ignorer les messages du joueur local
                 }
 
                 let rotation = parts[5]
@@ -113,9 +150,13 @@ pub fn receive_player_positions(
                             .spawn((
                                 SceneBundle {
                                     scene: player_assets.soldier_handle.clone(),
-                                    transform: Transform::from_xyz(spawn_point.x, 1.0, spawn_point.y)
-                                        .with_rotation(Quat::from_rotation_y(rotation))
-                                        .with_scale(Vec3::splat(0.06)),
+                                    transform: Transform::from_xyz(
+                                        spawn_point.x,
+                                        1.0,
+                                        spawn_point.y,
+                                    )
+                                    .with_rotation(Quat::from_rotation_y(rotation))
+                                    .with_scale(Vec3::splat(0.06)),
                                     ..default()
                                 },
                                 OtherPlayer {
@@ -148,6 +189,69 @@ pub fn receive_player_positions(
             }
         }
     }
+}
+
+pub fn disable_game_interface(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut windows: Query<&mut Window>,
+) {
+    // Désactiver les contrôles du joueur
+    println!("Game interface disabled.");
+
+    // Afficher l'écran de mort
+    commands
+        .spawn((
+            NodeBundle {
+                style: Style {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    position_type: PositionType::Absolute,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+                background_color: Color::rgba(0.0, 0.0, 0.0, 0.8).into(),
+                ..default()
+            },
+            DeathScreen, // Marquer cet élément comme écran de mort
+        ))
+        .with_children(|parent| {
+            // Ajouter le texte "VOUS ÊTES MORT"
+            parent.spawn(TextBundle::from_section(
+                "GAME OVER",
+                TextStyle {
+                    font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                    font_size: 120.0,
+                    color: Color::RED,
+                },
+            ));
+
+            // Ajouter le texte "Réapparition dans 5 secondes..."
+            parent.spawn((
+                TextBundle::from_section(
+                    "Réapparition dans 5 secondes...",
+                    TextStyle {
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 40.0,
+                        color: Color::WHITE,
+                    },
+                ),
+                RespawnText, // Marquer ce texte comme texte de réapparition
+            ));
+        });
+
+    // Libérer le curseur
+    if let Ok(mut window) = windows.get_single_mut() {
+        window.cursor.grab_mode = CursorGrabMode::None;
+        window.cursor.visible = true;
+    }
+}
+
+fn show_game_over_screen() {
+    // Afficher un écran de game over
+    println!("Displaying game over screen...");
 }
 
 pub fn setup_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
@@ -201,14 +305,17 @@ pub fn setup_maze(
         ..default()
     });
 
-    let maze_data: Vec<Vec<i32>> = crate::maze::labyrinth().iter().map(|row| row.iter().map(|&cell| cell as i32).collect()).collect();
+    let maze_data: Vec<Vec<i32>> = crate::maze::labyrinth()
+        .iter()
+        .map(|row| row.iter().map(|&cell| cell as i32).collect())
+        .collect();
     let grid_width = maze_data[0].len();
     let grid_height = maze_data.len();
-        // Initialiser les points de spawn
-        let spawn_points = find_valid_spawn_points(&maze_data);
-        commands.insert_resource(SpawnPoints {
-            positions: spawn_points.clone(),
-        });
+    // Initialiser les points de spawn
+    let spawn_points = find_valid_spawn_points(&maze_data);
+    commands.insert_resource(SpawnPoints {
+        positions: spawn_points.clone(),
+    });
 
     let floor_size = CELL_SIZE * grid_width as f32;
     commands.spawn(PbrBundle {
@@ -225,39 +332,38 @@ pub fn setup_maze(
 
     let mut rng = rand::thread_rng();
     if let Some(spawn_point) = spawn_points.choose(&mut rng) {
-                commands.spawn((
-                    Camera3dBundle {
-                        transform: Transform::from_xyz(spawn_point.x, 1.5, spawn_point.y),
-                        ..default()
-                    },
-                    Player, // Composant Player
-                    Gun {
-                        // Composant Gun
-                        fire_rate: Timer::from_seconds(0.1, TimerMode::Repeating), // Exemple de cadence de tir
-                        bullet_speed: 20.0, // Exemple de vitesse de balle
-                    },
-                    Health { value: 100 },
-                ));
+        commands.spawn((
+            Camera3dBundle {
+                transform: Transform::from_xyz(spawn_point.x, 1.5, spawn_point.y),
+                ..default()
+            },
+            Player, // Composant Player
+            Gun {
+                // Composant Gun
+                fire_rate: Timer::from_seconds(0.1, TimerMode::Repeating), // Exemple de cadence de tir
+                bullet_speed: 20.0, // Exemple de vitesse de balle
+            },
+            Health { value: 100 },
+        ));
 
-                commands
-                    .spawn((
-                        SceneBundle {
-                            scene: player_assets.weapon_handle.clone(),
-                            transform: Transform::from_xyz(spawn_point.x, 1.0, spawn_point.y)
-                                .with_scale(Vec3::splat(0.06)),
-                            ..default()
-                        },
-                        PlayerModel,
-                    ))
-                    .with_children(|parent| {
-                        // Ajouter un marqueur pour le canon
-                        parent.spawn((
-                            TransformBundle::from(Transform::from_xyz(0.0, 0.0, 1.0)), // Ajustez ce décalage
-                            WeaponMuzzle, // Composant marqueur
-                        ));
-                    });
-                
-            }
+        commands
+            .spawn((
+                SceneBundle {
+                    scene: player_assets.weapon_handle.clone(),
+                    transform: Transform::from_xyz(spawn_point.x, 1.0, spawn_point.y)
+                        .with_scale(Vec3::splat(0.06)),
+                    ..default()
+                },
+                PlayerModel,
+            ))
+            .with_children(|parent| {
+                // Ajouter un marqueur pour le canon
+                parent.spawn((
+                    TransformBundle::from(Transform::from_xyz(0.0, 0.0, 1.0)), // Ajustez ce décalage
+                    WeaponMuzzle,                                              // Composant marqueur
+                ));
+            });
+    }
 
     let mut wall_count = 0;
 
@@ -333,7 +439,8 @@ pub fn player_movement(
 
     for mut transform in player_query.iter_mut() {
         if mouse_delta.x != 0.0 {
-            transform.rotation = transform.rotation * Quat::from_rotation_y(-mouse_delta.x * mouse_sensitivity);
+            transform.rotation =
+                transform.rotation * Quat::from_rotation_y(-mouse_delta.x * mouse_sensitivity);
         }
 
         transform.translation.y = 1.5;
@@ -344,7 +451,7 @@ pub fn player_movement(
 
         // Détecter si le joueur se déplace vers l'avant
         let mut is_moving_forward = false;
-        
+
         if keyboard_input.pressed(KeyCode::Up) {
             move_direction += Vec3::new(forward.x, 0.0, forward.z);
             is_moving_forward = true;
@@ -375,7 +482,7 @@ pub fn player_movement(
                 for wall in wall_query.iter() {
                     let wall_center = wall.position;
                     let half_size = wall.size / 2.0;
-                    
+
                     let dx = (front_check_pos.x - wall_center.x).abs();
                     let dz = (front_check_pos.z - wall_center.z).abs();
 
@@ -400,7 +507,7 @@ pub fn player_movement(
                     for wall in wall_query.iter() {
                         let wall_center = wall.position;
                         let half_size = wall.size / 2.0;
-                        
+
                         let dx = (test_pos.x - wall_center.x).abs();
                         let dz = (test_pos.z - wall_center.z).abs();
 
@@ -410,7 +517,9 @@ pub fn player_movement(
                             player_radius
                         };
 
-                        if dx < (half_size.x + effective_radius) && dz < (half_size.z + effective_radius) {
+                        if dx < (half_size.x + effective_radius)
+                            && dz < (half_size.z + effective_radius)
+                        {
                             collision = true;
                             break;
                         }
@@ -436,7 +545,9 @@ pub fn player_movement(
                             let dx = (slide_pos.x - wall_center.x).abs();
                             let dz = (slide_pos.z - wall_center.z).abs();
 
-                            if dx < (half_size.x + player_radius) && dz < (half_size.z + player_radius) {
+                            if dx < (half_size.x + player_radius)
+                                && dz < (half_size.z + player_radius)
+                            {
                                 slide_collision = true;
                                 break;
                             }
@@ -499,9 +610,6 @@ pub fn check_player_death(
     }
 }
 
-
-
-
 fn find_valid_spawn_points(maze_data: &Vec<Vec<i32>>) -> Vec<Vec2> {
     let mut spawn_points = Vec::new();
     let grid_width = maze_data[0].len();
@@ -510,7 +618,8 @@ fn find_valid_spawn_points(maze_data: &Vec<Vec<i32>>) -> Vec<Vec2> {
 
     for y in 0..grid_height {
         for x in 0..grid_width {
-            if maze_data[y][x] == 0 {  // Si c'est un espace vide
+            if maze_data[y][x] == 0 {
+                // Si c'est un espace vide
                 let spawn_x = (x as f32 - grid_width as f32 / 2.0) * CELL_SIZE;
                 let spawn_z = (y as f32 - grid_height as f32 / 2.0) * CELL_SIZE;
                 spawn_points.push(Vec2::new(spawn_x, spawn_z));
@@ -518,4 +627,40 @@ fn find_valid_spawn_points(maze_data: &Vec<Vec<i32>>) -> Vec<Vec2> {
         }
     }
     spawn_points
+}
+
+pub fn handle_death_players(
+    mut commands: Commands,
+    network: Res<NetworkResource>,
+    mut other_players: ResMut<OtherPlayers>,
+) {
+    let mut buffer = [0; 1024];
+
+    // Essayer de recevoir un message du serveur
+    if let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
+        let message = String::from_utf8_lossy(&buffer[..size]).to_string();
+
+        // Vérifier si le message commence par "DEATH_PLAYERS"
+        if message.starts_with("DEATH_PLAYERS") {
+            print!("deahh players");
+            // Extraire le nom du joueur mort
+            let parts: Vec<&str> = message.split_whitespace().collect();
+            if parts.len() == 2 {
+                let dead_player_username = parts[1];
+
+                // Trouver et supprimer l'entité correspondant au joueur mort
+                if let Some(entity) = other_players.players.remove(dead_player_username) {
+                    commands.entity(entity).despawn_recursive();
+                    println!("Joueur mort supprimé: {}", dead_player_username);
+
+                    // Supprimer également la position du joueur mort
+                    other_players.positions.remove(dead_player_username);
+                } else {
+                    println!("Joueur mort non trouvé: {}", dead_player_username);
+                }
+            } else {
+                eprintln!("Format de message DEATH_PLAYERS invalide: {}", message);
+            }
+        }
+    }
 }

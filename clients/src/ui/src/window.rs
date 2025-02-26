@@ -24,6 +24,7 @@ pub enum GameState {
     #[default]
     Menu,
     Game,
+    GameOver,
 }
 
 pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String) {
@@ -72,6 +73,8 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 receive_shots,
                 interpolate_bullets,
                 check_player_death,
+                // handle_death_players,
+                //update_death_players,
                 check_own_death, // Nouveau système pour vérifier la mort du joueur local
                 handle_respawn,
                 update_health_ui,
@@ -81,9 +84,15 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
             )
                 .run_if(in_state(GameState::Game)),
         )
+        .add_systems(
+            Update,
+            disable_game_interface.run_if(in_state(GameState::GameOver)),
+        )
         .add_systems(Update, draw_minimap_walls.run_if(in_state(GameState::Game)))
         .run();
 }
+
+
 
 fn cleanup_menu(
     mut commands: Commands,
@@ -274,6 +283,7 @@ pub fn check_player_death(
     game_state: ResMut<NextState<GameState>>,
     asset_server: Res<AssetServer>,
     network: Res<NetworkResource>,
+    mut other_players: ResMut<OtherPlayers>,
 ) {
     let _ = game_state;
     for (entity, health, other_player) in player_query.iter() {
@@ -282,7 +292,7 @@ pub fn check_player_death(
             let killed_player_name = &other_player.username;
 
             // Envoyer un message au serveur pour informer de la mort du joueur
-            let death_message = format!("PLAYER_KILLED {}", killed_player_name);
+            let death_message = format!("DEATH {}", killed_player_name);
             if let Err(e) = network
                 .socket
                 .try_send_to(death_message.as_bytes(), network.server_addr)
@@ -293,6 +303,17 @@ pub fn check_player_death(
             // Retirer l'adversaire du jeu
             commands.entity(entity).despawn_recursive();
             println!("Adversaire mort: {}", killed_player_name);
+
+            // Trouver et supprimer l'entité correspondant au joueur mort
+            if let Some(entity) = other_players.players.remove(killed_player_name) {
+                commands.entity(entity).despawn_recursive();
+                // println!("Joueur mort supprimé: {}", killed_player_name);
+
+                // Supprimer également la position du joueur mort
+                other_players.positions.remove(killed_player_name);
+            } else {
+                println!("Joueur mort non trouvé: {}", killed_player_name);
+            }
 
             // Afficher un message "Adversaire mort" (optionnel)
             commands.spawn(
