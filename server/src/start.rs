@@ -9,16 +9,16 @@ use tokio::time::sleep;
 
 type Clients = Arc<RwLock<HashMap<String, std::net::SocketAddr>>>;
 
-const MIN_PLAYERS_TO_START: usize = 3; // Nombre minimum de joueurs requis
+const PLAYERS_TO_START: usize = 1; // Nombre minimum de joueurs requis
 const WAITING_ROOM_TIMEOUT: u64 = 5; // Temps maximum d'attente en secondes
 
 pub async fn run() {
     let socket = Arc::new(
-        UdpSocket::bind("0.0.0.0:34254")
+        UdpSocket::bind("0.0.0.0:8080")
             .await
             .expect("Failed to bind socket"),
     );
-    println!("Server running on 0.0.0.0:34254");
+    println!("Server running on 0.0.0.0:8080");
 
     let clients: Clients = Arc::new(RwLock::new(HashMap::new()));
     let game_started = Arc::new(RwLock::new(false));
@@ -66,7 +66,7 @@ async fn manage_waiting_room(
     game_notify: Arc<Notify>,
     socket: Arc<UdpSocket>,
 ) {
-    println!("Waiting room started - need {} players to start the game", MIN_PLAYERS_TO_START);
+    println!("Waiting room started - need {} players to start the game", PLAYERS_TO_START);
     
     let mut countdown_active = false;
     let mut time_remaining = WAITING_ROOM_TIMEOUT;
@@ -81,23 +81,23 @@ async fn manage_waiting_room(
         }
         
         // Si on atteint le nombre minimum de joueurs, commencer le jeu
-        if player_count >= MIN_PLAYERS_TO_START && !countdown_active {
+        if player_count >= PLAYERS_TO_START && !countdown_active {
             println!("Minimum player count reached! Starting countdown...");
             countdown_active = true;
             
             // Envoyer une notification à tous les clients
-            broadcast_waiting_room_status(&socket, &clients, player_count, MIN_PLAYERS_TO_START, time_remaining).await;
-        } else if player_count < MIN_PLAYERS_TO_START && countdown_active {
+            broadcast_waiting_room_status(&socket, &clients, player_count, PLAYERS_TO_START, time_remaining).await;
+        } else if player_count < PLAYERS_TO_START && countdown_active {
             // Annuler le compte à rebours si le nombre de joueurs descend en dessous du minimum
             println!("Player count below minimum. Pausing countdown.");
             countdown_active = false;
             time_remaining = WAITING_ROOM_TIMEOUT; // Réinitialiser le compte à rebours
             
             // Informer les clients
-            broadcast_waiting_room_status(&socket, &clients, player_count, MIN_PLAYERS_TO_START, 0).await;
-        } else if player_count < MIN_PLAYERS_TO_START {
+            broadcast_waiting_room_status(&socket, &clients, player_count, PLAYERS_TO_START, 0).await;
+        } else if player_count < PLAYERS_TO_START {
             // Moins que le minimum, attendre plus de joueurs
-            broadcast_waiting_room_status(&socket, &clients, player_count, MIN_PLAYERS_TO_START, 0).await;
+            broadcast_waiting_room_status(&socket, &clients, player_count, PLAYERS_TO_START, 0).await;
         }
         
         // Si le compte à rebours est actif, le décrémenter
@@ -127,7 +127,7 @@ async fn manage_waiting_room(
             }
             
             // Décrémenter le compte à rebours et informer les clients
-            broadcast_waiting_room_status(&socket, &clients, player_count, MIN_PLAYERS_TO_START, time_remaining).await;
+            broadcast_waiting_room_status(&socket, &clients, player_count, PLAYERS_TO_START, time_remaining).await;
             time_remaining -= 1;
         }
         
@@ -146,14 +146,14 @@ async fn broadcast_waiting_room_status(
     let clients_guard = clients.read().await;
     
     let status_message = if countdown > 0 {
-        format!("WAITING_ROOM {}/{} players - Game starts in {} seconds", 
-                current_players, required_players, countdown)
+        format!("WAITING_ROOM {}/{} players - Game starts in {} seconds ({}/{} max)", 
+                current_players, required_players, countdown, current_players, PLAYERS_TO_START)
     } else if current_players < required_players {
-        format!("WAITING_ROOM {}/{} players - Waiting for more players...", 
-                current_players, required_players)
+        format!("WAITING_ROOM {}/{} players - Waiting for more players... ({}/{} max)", 
+                current_players, required_players, current_players, PLAYERS_TO_START)
     } else {
-        format!("WAITING_ROOM {}/{} players - Ready to start!", 
-                current_players, required_players)
+        format!("WAITING_ROOM {}/{} players - Ready to start! ({}/{} max)", 
+                current_players, required_players, current_players, PLAYERS_TO_START)
     };
     
     for (_, client_addr) in clients_guard.iter() {
@@ -221,6 +221,18 @@ async fn handle_connect(
         let mut clients_guard = clients.write().await;
         let game_started_guard = game_started.read().await;
 
+        // Vérifier si le serveur est plein avant de continuer
+        if clients_guard.len() >= PLAYERS_TO_START && !clients_guard.contains_key(username) {
+            let server_full = format!("SERVER_FULL - Le serveur est complet ({}/{}). Veuillez réessayer plus tard.", 
+                clients_guard.len(), PLAYERS_TO_START);
+            socket
+                .send_to(server_full.as_bytes(), addr)
+                .await
+                .map_err(|e| e.to_string())?;
+            println!("Connexion refusée pour {} : serveur complet", username);
+            return Ok(());
+        }
+
         if *game_started_guard {
             // Le jeu a déjà commencé
             if clients_guard.contains_key(username) {
@@ -249,8 +261,8 @@ async fn handle_connect(
                 // Informer le nouveau joueur de la salle d'attente
                 let player_count = clients_guard.len();
                 let waiting_room_message = format!(
-                    "WAITING_ROOM {}/{} players - Waiting for more players to join...",
-                    player_count, MIN_PLAYERS_TO_START
+                    "WAITING_ROOM {}/{} players - Waiting for more players to join... ({}/{} max)",
+                    player_count, PLAYERS_TO_START, player_count, PLAYERS_TO_START
                 );
                 socket
                     .send_to(waiting_room_message.as_bytes(), addr)

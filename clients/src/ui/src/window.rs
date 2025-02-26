@@ -73,8 +73,6 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
                 receive_shots,
                 interpolate_bullets,
                 check_player_death,
-                // handle_death_players,
-                //update_death_players,
                 check_own_death, // Nouveau système pour vérifier la mort du joueur local
                 handle_respawn,
                 update_health_ui,
