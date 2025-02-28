@@ -479,7 +479,6 @@ async fn handle_respawn(
 
         // Réinsérer le joueur dans la liste des clients
         clients_guard.insert(username.to_string(), addr);
-
         // Informer les autres joueurs
         let respawn_notification = format!("RESPAWN {}", username);
         for (_, client_addr) in clients_guard.iter() {

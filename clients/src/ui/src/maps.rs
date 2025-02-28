@@ -95,7 +95,6 @@ pub fn receive_player_positions(
     // Traiter tous les messages disponibles
     while let Ok((size, _)) = network.socket.try_recv_from(&mut buffer) {
         let message = String::from_utf8_lossy(&buffer[..size]).to_string();
-        //println!("ggggggggggggggg {}", message);
         if message.starts_with("GAME_OVER") {
             // Traiter le message GAME_OVER
             if let Some(username) = message.split_whitespace().nth(1) {
