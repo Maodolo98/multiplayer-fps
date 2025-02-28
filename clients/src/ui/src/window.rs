@@ -13,8 +13,14 @@ use tokio::net::UdpSocket;
 #[derive(Component)]
 struct PlayButton;
 
+// Add this marker component for menu elements
 #[derive(Component)]
-struct MenuCamera;
+struct MenuElement;
+
+#[derive(Resource, Default)]
+pub struct MenuEntities {
+    entities: Vec<Entity>,
+}
 
 #[derive(Component)]
 struct QuitButton;
@@ -44,6 +50,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
             username,
         })
         .insert_resource(OtherPlayers::default()) // Ajout de la ressource OtherPlayers
+        .insert_resource(MenuEntities::default())
         .add_systems(Startup, (setup_assets, setup, setup_bullet_assets))
         .add_systems(
             Update,
@@ -52,7 +59,7 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
         .add_systems(
             OnEnter(GameState::Game),
             (
-                cleanup_menu,
+                safe_cleanup_menu,
                 setup_maze,
                 setup_minimap,
                 setup_fps_text,
@@ -95,38 +102,57 @@ pub fn launch_game(socket: Arc<UdpSocket>, server_addr: String, username: String
         .run();
 }
 
-fn cleanup_menu(
+fn safe_cleanup_menu(
     mut commands: Commands,
-    menu_query: Query<Entity, Or<(With<MenuCamera>, With<Button>, With<Node>)>>,
+    menu_query: Query<(Entity, Option<&Parent>), With<MenuElement>>,
 ) {
-    for entity in menu_query.iter() {
-        commands.entity(entity).despawn_recursive();
+    for (entity, parent) in menu_query.iter() {
+        // Ne supprimer que les entités sans parent (racines)
+        if parent.is_none() && commands.get_entity(entity).is_some() {
+            // info!("Suppression de l'entité racine {:?}", entity);
+            commands.entity(entity).despawn_recursive();
+        }
     }
 }
 
-pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
-    // La caméra et le conteneur principal restent les mêmes...
-    commands.spawn((
-        Camera2dBundle::default(),
-        MenuCamera, // Marqueur pour identifier la caméra du menu
-    ));
+pub fn setup(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut menu_entities: ResMut<MenuEntities>,
+) {
+    // La caméra du menu
+    let camera_entity = commands
+        .spawn((
+            Camera2dBundle::default(),
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(camera_entity);
 
-    commands
-        .spawn(NodeBundle {
-            style: Style {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::SpaceAround,
-                align_items: AlignItems::Center,
+    // Le nœud principal (main_node)
+    let main_node = commands
+        .spawn((
+            NodeBundle {
+                style: Style {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceAround,
+                    align_items: AlignItems::Center,
+                    ..Default::default()
+                },
+                background_color: Color::rgb(0.05, 0.05, 0.2).into(),
                 ..Default::default()
             },
-            background_color: Color::rgb(0.05, 0.05, 0.2).into(),
-            ..Default::default()
-        })
-        .with_children(|parent| {
-            // Titre et image restent les mêmes...
-            parent.spawn(TextBundle {
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(main_node);
+
+    // Titre
+    let title = commands
+        .spawn((
+            TextBundle {
                 text: Text::from_section(
                     "Bienvenue Multiplayer",
                     TextStyle {
@@ -140,9 +166,16 @@ pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                     ..Default::default()
                 },
                 ..Default::default()
-            });
+            },
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(title);
 
-            parent.spawn(ImageBundle {
+    // Image
+    let image = commands
+        .spawn((
+            ImageBundle {
                 style: Style {
                     width: Val::Px(300.0),
                     height: Val::Px(500.0),
@@ -151,84 +184,119 @@ pub fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                 },
                 image: UiImage::from(asset_server.load("game_soldat.png")),
                 ..Default::default()
-            });
+            },
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(image);
 
-            // Conteneur pour les boutons
-            parent
-                .spawn(NodeBundle {
-                    style: Style {
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..Default::default()
-                    },
-                    background_color: Color::NONE.into(),
+    // Conteneur des boutons
+    let button_container = commands
+        .spawn((
+            NodeBundle {
+                style: Style {
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
                     ..Default::default()
-                })
-                .with_children(|column| {
-                    // Bouton Play avec le composant PlayButton
-                    column
-                        .spawn((
-                            ButtonBundle {
-                                style: Style {
-                                    width: Val::Px(150.0),
-                                    height: Val::Px(50.0),
-                                    justify_content: JustifyContent::Center,
-                                    align_items: AlignItems::Center,
-                                    margin: UiRect::all(Val::Px(10.0)),
-                                    ..Default::default()
-                                },
-                                background_color: Color::rgb(0.2, 0.5, 0.8).into(),
-                                ..Default::default()
-                            },
-                            PlayButton, // Ajout du composant PlayButton
-                        ))
-                        .with_children(|button| {
-                            button.spawn(TextBundle {
-                                text: Text::from_section(
-                                    "Play",
-                                    TextStyle {
-                                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                                        font_size: 30.0,
-                                        color: Color::WHITE,
-                                    },
-                                ),
-                                ..Default::default()
-                            });
-                        });
+                },
+                background_color: Color::NONE.into(),
+                ..Default::default()
+            },
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(button_container);
 
-                    // Bouton Quitter avec le composant QuitButton
-                    column
-                        .spawn((
-                            ButtonBundle {
-                                style: Style {
-                                    width: Val::Px(150.0),
-                                    height: Val::Px(50.0),
-                                    justify_content: JustifyContent::Center,
-                                    align_items: AlignItems::Center,
-                                    margin: UiRect::all(Val::Px(10.0)),
-                                    ..Default::default()
-                                },
-                                background_color: Color::rgb(0.8, 0.2, 0.2).into(),
-                                ..Default::default()
-                            },
-                            QuitButton, // Ajout du composant QuitButton
-                        ))
-                        .with_children(|button| {
-                            button.spawn(TextBundle {
-                                text: Text::from_section(
-                                    "Quitter",
-                                    TextStyle {
-                                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                                        font_size: 30.0,
-                                        color: Color::WHITE,
-                                    },
-                                ),
-                                ..Default::default()
-                            });
-                        });
-                });
-        });
+    // Bouton Play
+    let play_button = commands
+        .spawn((
+            ButtonBundle {
+                style: Style {
+                    width: Val::Px(150.0),
+                    height: Val::Px(50.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    margin: UiRect::all(Val::Px(10.0)),
+                    ..Default::default()
+                },
+                background_color: Color::rgb(0.2, 0.5, 0.8).into(),
+                ..Default::default()
+            },
+            PlayButton,
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(play_button);
+
+    // Texte du bouton Play
+    let play_text = commands
+        .spawn((
+            TextBundle {
+                text: Text::from_section(
+                    "Play",
+                    TextStyle {
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 30.0,
+                        color: Color::WHITE,
+                    },
+                ),
+                ..Default::default()
+            },
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(play_text);
+
+    // Bouton Quitter
+    let quit_button = commands
+        .spawn((
+            ButtonBundle {
+                style: Style {
+                    width: Val::Px(150.0),
+                    height: Val::Px(50.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    margin: UiRect::all(Val::Px(10.0)),
+                    ..Default::default()
+                },
+                background_color: Color::rgb(0.8, 0.2, 0.2).into(),
+                ..Default::default()
+            },
+            QuitButton,
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(quit_button);
+
+    // Texte du bouton Quitter
+    let quit_text = commands
+        .spawn((
+            TextBundle {
+                text: Text::from_section(
+                    "Quitter",
+                    TextStyle {
+                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+                        font_size: 30.0,
+                        color: Color::WHITE,
+                    },
+                ),
+                ..Default::default()
+            },
+            MenuElement, // Ajout du composant MenuElement
+        ))
+        .id();
+    menu_entities.entities.push(quit_text);
+
+    // Construction de la hiérarchie
+    commands
+        .entity(main_node)
+        .push_children(&[title, image, button_container]);
+    commands
+        .entity(button_container)
+        .push_children(&[play_button, quit_button]);
+    commands.entity(play_button).push_children(&[play_text]);
+    commands.entity(quit_button).push_children(&[quit_text]);
 }
 
 // Système spécifique pour le bouton Play
@@ -239,7 +307,6 @@ fn handle_play_button(
     >,
     mut next_state: ResMut<NextState<GameState>>,
 ) {
-    // print!("nnnnn {:?}", next_state);
     for (interaction, mut background_color) in &mut interaction_query {
         match *interaction {
             Interaction::Pressed => {
@@ -255,6 +322,7 @@ fn handle_play_button(
         }
     }
 }
+
 // Système pour le bouton Quitter
 fn handle_quit_button(
     mut interaction_query: Query<
@@ -284,7 +352,7 @@ pub fn check_player_death(
     player_query: Query<(Entity, &Health, &OtherPlayer)>,
     asset_server: Res<AssetServer>,
     network: Res<NetworkResource>,
-    mut other_players: ResMut<OtherPlayers>,
+    //mut other_players: ResMut<OtherPlayers>,
     mut message_query: Query<(Entity, &mut DeathMessage)>,
 ) {
     // Mettre à jour les messages existants et les supprimer après 5 secondes
@@ -295,7 +363,7 @@ pub fn check_player_death(
         }
     }
 
-    for (entity, health, other_player) in player_query.iter() {
+    for (_entity, health, other_player) in player_query.iter() {
         if health.value <= 0 {
             let killed_player_name = &other_player.username;
 
@@ -307,13 +375,6 @@ pub fn check_player_death(
                 .try_send_to(death_message.as_bytes(), network.server_addr)
             {
                 eprintln!("Erreur lors de l'envoi du message PLAYER_KILLED: {}", e);
-            }
-
-            commands.entity(entity).despawn_recursive();
-
-            if let Some(entity) = other_players.players.remove(killed_player_name) {
-                commands.entity(entity).despawn_recursive();
-                other_players.positions.remove(killed_player_name);
             }
 
             // Créer le texte avec un Timer intégré

@@ -13,28 +13,53 @@ pub async fn run() {
     io::stdin().read_line(&mut server_addr).unwrap();
     let server_addr = server_addr.trim().to_string();
 
-    print!("Enter your username: ");
-    io::stdout().flush().unwrap();
-    let mut username = String::new();
-    io::stdin().read_line(&mut username).unwrap();
-    username = username.trim().to_string();
-
-
     let socket = Arc::new(
         UdpSocket::bind("0.0.0.0:0")
             .await
             .expect("Failed to bind socket"),
     );
 
-    // Envoi du message CONNECT au serveur
-    let connect_message = format!("CONNECT {}", username);
-    if let Err(e) = socket
-        .send_to(connect_message.as_bytes(), &server_addr)
-        .await
-    {
-        eprintln!("Erreur lors de l'envoi du message CONNECT: {}", e);
-        return;
-    }
+    // Boucle pour obtenir un username valide et unique
+    let username = loop {
+        let candidate = get_username_from_user();
+        let connect_message = format!("CONNECT {}", candidate);
+
+        // Envoi du message CONNECT au serveur
+        if let Err(e) = socket
+            .send_to(connect_message.as_bytes(), &server_addr)
+            .await
+        {
+            eprintln!("Erreur lors de l'envoi du message CONNECT: {}", e);
+            return;
+        }
+
+        // Attendre une réponse du serveur
+        let mut buffer = [0; 1024];
+        match socket.recv_from(&mut buffer).await {
+            Ok((size, _)) => {
+                let response = String::from_utf8_lossy(&buffer[..size]).to_string();
+                if response.starts_with("WAITING_ROOM") {
+                    println!("Username set to: {}", candidate);
+                    break candidate; // Username accepté, sortir de la boucle
+                } else if response.contains("Error: Username") {
+                    println!("{}", response);
+                    println!("Please try a different username.");
+                    // Redemander un username
+                    continue;
+                } else {
+                    println!("Unexpected response from server: {}", response);
+                    return;
+                }
+            }
+            Err(e) => {
+                eprintln!(
+                    "Erreur lors de la réception de la réponse du serveur: {}",
+                    e
+                );
+                return;
+            }
+        }
+    };
 
     println!("Connected to server at {}", &server_addr);
     println!("Waiting for the game to start...");
@@ -56,49 +81,36 @@ pub async fn run() {
                     let message = String::from_utf8_lossy(&buffer[..size]).to_string();
 
                     if message.starts_with("WAITING_ROOM") {
-                        // Afficher le message de la salle d'attente avec une animation
-                        print!("\r\x1B[K"); // Effacer la ligne courante
+                        print!("\r\x1B[K");
                         animation_counter = (animation_counter + 1) % 4;
                         let dots = ".".repeat(animation_counter);
                         print!("{}{}", message, dots);
                         io::stdout().flush().unwrap();
                     } else if message.starts_with("GAME_START") {
-                        // Le jeu commence
                         println!("\nGame is starting now! Good luck!");
-
-                        // Signaler que le jeu a commencé
                         let _ = game_start_tx.send(Ok(()));
                         break;
                     } else if message.starts_with("GAME_IN_PROGRESS") {
-                        // Jeu déjà en cours
                         println!("\n{}", message);
                         println!("The server will be available for new games soon.");
-
-                        // Signaler une erreur pour arrêter le client
                         let _ = game_start_tx.send(Err("Game already in progress".to_string()));
                         break;
                     } else if message.starts_with("SERVER_FULL") {
-                        // Serveur plein
                         println!("\n{}", message);
                         println!("Le serveur est complet. Veuillez réessayer plus tard.");
-
-                        // Signaler une erreur pour arrêter le client
                         let _ = game_start_tx.send(Err("Server is full".to_string()));
                         break;
                     } else {
-                        // Autres messages
                         println!("\nMessage reçu: {}", message);
                     }
                 }
                 Err(e) => {
                     eprintln!("Erreur réception données: {}", e);
-                    // En cas d'erreur, signaler pour arrêter le client
                     let _ = game_start_tx.send(Err("Connection error".to_string()));
                     break;
                 }
             }
 
-            // Petit délai pour éviter de consommer trop de CPU avec l'animation
             thread::sleep(Duration::from_millis(250));
         }
     });
@@ -106,19 +118,36 @@ pub async fn run() {
     // Attendre que le jeu commence ou qu'une erreur se produise
     match game_start_rx.await {
         Ok(Ok(())) => {
-            // Le jeu a commencé normalement
             println!("Launching game...");
-            // Lancer le jeu avec le socket et l'adresse du serveur
             launch_game(socket, server_addr, username);
         }
         Ok(Err(error_message)) => {
-            // Une erreur s'est produite (serveur plein ou jeu en cours)
             println!("{}", error_message);
             println!("Exiting...");
         }
         Err(_) => {
-            // Le canal a été fermé sans qu'on reçoive de signal
             println!("Connection to server lost. Exiting...");
+        }
+    }
+}
+
+// Fonction pour obtenir un username valide de l'utilisateur
+fn get_username_from_user() -> String {
+    loop {
+        print!("Enter your username : ");
+        io::stdout().flush().unwrap();
+        let mut input = String::new();
+        io::stdin().read_line(&mut input).unwrap();
+        let trimmed = input.trim().to_string();
+
+        if trimmed.is_empty() {
+            println!("Username cannot be empty. Please try again.");
+        } else if !trimmed.chars().all(|c| c.is_alphanumeric()) {
+            println!("Username must contain only letters and numbers. Please try again.");
+        } else if trimmed.len() > 20 {
+            println!("Username must not exceed 20 characters. Please try again.");
+        } else {
+            return trimmed;
         }
     }
 }

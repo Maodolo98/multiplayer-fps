@@ -108,16 +108,24 @@ pub fn receive_player_positions(
                 show_game_over_screen();
             }
         } else if message.starts_with("DEATH_PLAYERS") {
-            // Traiter le message DEATH_PLAYERS
             let parts: Vec<&str> = message.split_whitespace().collect();
             if parts.len() == 2 {
                 let dead_player_username = parts[1];
-
+                info!("Traitement de DEATH_PLAYERS pour {}", dead_player_username);
                 if let Some(entity) = other_players.players.remove(dead_player_username) {
-                    commands.entity(entity).despawn_recursive();
-                    println!("Joueur mort supprimé: {}", dead_player_username);
-
-                    // Supprimer également la position du joueur mort
+                    if commands.get_entity(entity).is_some() {
+                        info!(
+                            "Suppression de l'entité {:?} pour {}",
+                            entity, dead_player_username
+                        );
+                        commands.entity(entity).despawn_recursive();
+                        println!("Joueur mort supprimé: {}", dead_player_username);
+                    } else {
+                        warn!(
+                            "Entité déjà supprimée : {:?} pour {}",
+                            entity, dead_player_username
+                        );
+                    }
                     other_players.positions.remove(dead_player_username);
                 } else {
                     println!("Joueur mort non trouvé: {}", dead_player_username);
@@ -196,9 +204,6 @@ pub fn disable_game_interface(
     asset_server: Res<AssetServer>,
     mut windows: Query<&mut Window>,
 ) {
-    // Désactiver les contrôles du joueur
-    println!("Game interface disabled.");
-
     // Afficher l'écran de mort
     commands
         .spawn((
@@ -591,7 +596,7 @@ pub fn check_player_death(
 ) {
     for (entity, health) in player_query.iter() {
         if health.value <= 0 {
-            commands.entity(entity).despawn_recursive(); // Retirer le joueur du jeu
+            commands.entity(entity).despawn_recursive();
             println!("Player died!");
         }
     }
